@@ -3762,10 +3762,8 @@ bgp_schedule_packet(struct bgp_conn *conn, struct bgp_channel *c, int type)
 
   if (was_active || (conn->sk->tpos != conn->sk->tbuf))
     return;
-  else if ((type == PKT_KEEPALIVE) || (this_birdloop != p->p.loop))
-    while (bgp_fire_tx(conn) > 0)
-      ;
-  else
+
+  if (this_birdloop == p->p.loop)
   {
     struct bgp_tx_deferred_call btdc = {
       .dc.hook = bgp_tx_deferred,
@@ -3773,13 +3771,32 @@ bgp_schedule_packet(struct bgp_conn *conn, struct bgp_channel *c, int type)
     };
     defer_call(&btdc.dc, sizeof btdc);
   }
+  else
+    ev_send_loop(p->p.loop, conn->tx_event);
+}
+
+void
+bgp_tx_event(void *_conn)
+{
+  struct bgp_conn *conn = _conn;
+  DBG("BGP: external TX\n");
+
+  if (conn->tx_event)
+    ev_postpone(conn->tx_event);
+
+  while (bgp_fire_tx(conn) > 0)
+    ;
 }
 
 static void
 bgp_tx_deferred(struct deferred_call *dc)
 {
   struct bgp_conn *conn = SKIP_BACK(struct bgp_tx_deferred_call, dc, dc)->conn;
-  DBG("BGP: kicking TX\n");
+  DBG("BGP: internal TX\n");
+
+  if (conn->tx_event)
+    ev_postpone(conn->tx_event);
+
   while (bgp_fire_tx(conn) > 0)
     ;
 }
