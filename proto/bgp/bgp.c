@@ -1118,6 +1118,8 @@ bgp_close_conn(struct bgp_conn *conn)
   conn->keepalive_timer = NULL;
   rfree(conn->hold_timer);
   conn->hold_timer = NULL;
+  rfree(conn->tx_event);
+  conn->tx_event = NULL;
   rfree(conn->send_hold_timer);
   conn->send_hold_timer = NULL;
 
@@ -1958,7 +1960,7 @@ bgp_sock_err(sock *sk, int err)
   /*
    * This error hook may be called either asynchronously from main
    * loop, or synchronously from sk_send().  But sk_send() is called
-   * only from bgp_tx() and bgp_kick_tx(), which are both called
+   * only from bgp_tx() and bgp_tx_event(), which are both called
    * asynchronously from main loop. Moreover, they end if err hook is
    * called. Therefore, we could suppose that it is always called
    * asynchronously.
@@ -2054,6 +2056,8 @@ bgp_setup_conn(struct bgp_proto *p, struct bgp_conn *conn)
   conn->hold_timer 	= tm_new_init(p->p.pool, bgp_hold_timeout,	 conn, 0, 0);
   conn->keepalive_timer	= tm_new_init(p->p.pool, bgp_keepalive_timeout, conn, 0, 0);
   conn->send_hold_timer = tm_new_init(p->p.pool, bgp_send_hold_timeout, conn, 0, 0);
+
+  conn->tx_event = ev_new_init(p->p.pool, bgp_tx_event, conn);
 }
 
 static void
