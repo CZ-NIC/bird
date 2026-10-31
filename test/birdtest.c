@@ -386,8 +386,8 @@ bt_test_suite_base(int (*fn)(const void *), const char *id, const void *fn_arg, 
 
     if (pid == 0)
     {
-      /* child of fork */
-      _exit(bt_run_test_fn(fn, fn_arg, timeout));
+      /* child of fork; exit 0 only on success */
+      _exit(bt_run_test_fn(fn, fn_arg, timeout) ? EXIT_SUCCESS : EXIT_FAILURE);
     }
 
     int s;
@@ -397,7 +397,7 @@ bt_test_suite_base(int (*fn)(const void *), const char *id, const void *fn_arg, 
     if (WIFEXITED(s))
     {
       /* Normal exit */
-      bt_suite_result = WEXITSTATUS(s);
+      bt_suite_result = (WEXITSTATUS(s) == EXIT_SUCCESS);
     }
     else if (WIFSIGNALED(s))
     {
