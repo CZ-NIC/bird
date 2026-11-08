@@ -1336,7 +1336,7 @@ bmp_tx_overflow(void *_p)
     bmp_down(p);
 
   bmp_close_socket(p);
-  tm_start(p->connect_retry_timer, CONNECT_RETRY_TIME);
+  tm_start_in(p->connect_retry_timer, CONNECT_RETRY_TIME, p->p.loop);
 
   proto_notify_state(&p->p, PS_START);
 }
