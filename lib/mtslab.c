@@ -5,6 +5,7 @@
  *  - pointer to motherpage
  *  - number of allocated pages
  *  - level - 0 if children are datapages, root has the greatest number
+ *  - active_threads - number of threads freeing from children plus number of allocating threads outside rcu.
  *  - bitefield full_or_owned - bit set for each page, which is owned by a thread or is full of data.
  *    At level 0, you are NOT ALLOWED TO EVEN TOUCH ITS POINTER unless it is yours OR you have
  *    to free data from it.
@@ -33,6 +34,7 @@
  *    at least one statement is true:
  *    a) you are in rcu lock
  *    b) your page or one of its children pages have num_full > 0 and can't reach num_full == 0
+ *    c) active_threads > 0 and can't reach 0
  * 
  * Datapages
  * =========
@@ -74,12 +76,13 @@
  * 1) Unset corresponding bit in used_bits.
  * 2) In last_abandoned set last and unset abandoned (0x10), remember old last_abandoned value
  * 3) If abandoned was set, assert full_or_owned, unset it.
- * 4) Decrease num_full.
- * 5) If num_full was > 1, return
- * 6) Try to set full_or_owned. If it was already taken, leave.
- * 7) If exist unset, someone already freed the page. Leave.
- * 8) Refresh pointer to the page. (It would be NULL is we skip 7).)
- * 9) Check the num_full (of the refreshed page) is 0.
+ * 4) Increase active_threads in mother meta page
+ * 5) Decrease num_full.
+ * 6) If num_full was > 1, decrease active_threads in mother meta page, return.
+ * 7) Try to set full_or_owned. If it was already taken, decrease active_threads in mother meta page, return.
+ * 8) If exist unset, someone already freed the page. Decrease active_threads in mother meta page, return.
+ * 9) Refresh pointer to the page. (It would be NULL is we skip 7).)
+ * 10) Check the num_full (of the refreshed page) is 0.
  *    - If num_full > 0: Increase num_full, unset full_or_owned. Then we are in the exact same situation as at 4). Start
  *      from there again.
  * 10) No one can get the page, no one can increase num_full, no one can free from it.
@@ -125,8 +128,9 @@
  * After a free thread decreases num_full, it does not touch anything from the page. Before that it the num_full is surely not 0.
  * 
  * Free last item x Free last item
- * All threads which decreases num_full to 0 try to free the page. First, the try to get full_or_owned. If they do not succeed,
- * it is ok to leave, because the full_or_owned is either:
+ * All threads which decreases num_full to 0 try to free the page. First, the try to get full_or_owned. To proceed that, we must
+ * be sure mother meta page still exists. That is done by active_threads counter in the mother page. No one will delete the mother page,
+ * with active_threads > 0. If a thread does not get full_or_owned, it is ok to leave, because the full_or_owned is either:
  *   a) owned by allocating thread. Allocating thread can not leave the page if it is empty
  *   b) waits to be unset by first freeing thread. At least that thread will decrease num_full after us again.
  *   c) owned by an other free last thread. That thread is already working on that free.
@@ -147,24 +151,57 @@
  * and the original metapage remains as the first leaf.
  * 
  * Looking for a datapage
- * 1) Enter rcu critical section.
+ * 1) Enter rcu critical section. (No one is going to delete the root... ...but someone might put a page above it.)
  * 2) Start from the root:
- *    I) If it is level 0, continue to 3)
- *    II) Find a child with full_or_owned unset and exist set.
- *        - increase heads_count
- *          - if heads_count was lower than maximum number of heads,
- *            leave rcu, try to set full_or_owned at a place with exist unset. It must be possible, there can not be more
- *            competiting threads than free places at any time. Once succeed, allocate metapage, init it (level 0), and when all is
- *            ready, set its exist bit. Allocate new datapage and first portion of data from it.
- *         - if it was higher:Free an item ended at 10) and value of num_full is 0 now. If not, leave rcu critica
- *              - leave rcu - current page can not be deleted, we increased heads_count.
- *              - if we are root or mother page level > current level + 1, try to add middle layer:
- *                - allocate the page, set it up, let current page be our child (with respect to its index)
- *                - atomic compare exchange on on mother, allocate new metapage, set it up as child and allocate from it. 
- *              - heads_count which we increased. If needed (and we do have the new page now),
- *                delete the page (the same way as free does).
- *              - if not success, repeat from 1)
- * 
+ *    I) Increase active_threads of current meta page
+ *    II) Leave rcu critical section
+ *    III) If full_heads == maximum number of heads:
+ *        If current head is root:
+ *        - Allocate new page, init it as metapage with level = old root level + 1.
+ *        - set active_threads of new page to 1.
+ *        - Let current root be new page child on index 0.
+ *        - atomic exchange old root -> new root
+ *          - if not success, free new page, decrease active_threads on old root, start from 1)
+ *        - set old root pointer to mother to new page. (If a thread has freed the last item from root,
+ *          the result might be empty old root page. Since this is possible only for index 0 on each level and
+ *          the heads remain safely in the tree, it is not considered as problem.)
+ *        - decrease active_threads in old root.
+ *        - continue to V)
+ *        If it is not:
+ *        - Decrease active_threads in current head
+ *        - Go to step 1) (race occured)
+ *    IV) If current page is level 0 (children are data pages), continue to 3)
+ *    V) Enter rcu critical section - but be aware that it protects us from race with free, not with another 
+ *       allocating thread. The page we grab here might be filled any time.
+ *    VI) Find a child with full_or_owned unset and exist set.
+ *        If found:
+ *        - Get the pointer to the childs page
+ *        - Assert it is not NULL
+ *        - decrease active_threads in current page
+ *        - Go to I) (remain in critical section, child is our current page now)
+ *        If not found:
+ *        i) leave critical section
+ *        ii) increase num_heads
+ *        iii) if old num_heads > maximum number of heads
+ *          - num_heads--, if num_heads == 0 now, go back to ii)
+ *          - active_threads--, start from 1) (race occured)
+ *        iv) allocate new head, init it, level = current page level + 1
+ *        v) find a page with exists unset - there must be at least one
+ *        vi) get full_or_own of that page. If not succeed, look for an other.
+ *            a) If succeed, but exists is set
+ *              - get the pointer
+ *              - increase active_threads of picked page
+ *              - decrease num_heads of current page (We can do that, because the page has at least this picked child)
+ *              - drop full_or_owned of the picked page (We can do that because we will alocate here. The only reason to leave
+ *                is full page, but full page means we can do that.)
+ *              - picked page is new current page, continue to III)
+ *            b) Succeed, pointer still not there
+ *              - set index of the new page, set exist bit, place pointer
+ *              - set active_threads to 1
+ *              - drop full_or_owned of the picked page (We can do that because we will alocate here. The only reason to leave
+ *                is full page, but full page means we can do that.)
+ *              - picked page is new current page, continue to III)
+ * ---TODO: read the instructions below again on monday, they might not be correct now
  * 3) Increase heads_count, leave rcu section
  * 4) Increase full_heads_count. If it is too big, set bit full_or_owned in mother page and increase its full_heads_count.
  *    Repeat as long as usecounts are too big or until we reach the root or there is level difference between parent and child greater than 1.
