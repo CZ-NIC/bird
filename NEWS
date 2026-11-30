@@ -1,3 +1,40 @@
+Version 3.4.1 (2026-11-30)
+  o BGP: Allocate buffer for notification data in bgp_error()
+  o BGP: Fix crash in dump resources
+  o BGP: Fix endianess in version mismatch error notification
+  o BGP: Fix interface range option
+  o BGP: Fix memory leaks of hostname capability
+  o BGP: Hotfix for listen socket cleanup
+  o BGP: Run external TX from event
+  o BMP: Fix crash on stalled connection
+  o BMP: Fix race condition of shutdown on both sides
+  o OSPF: Fix special case of receiving self-originated network-LSA
+  o RAdv: Fix protocol template handling for RDNSS/DNSSL/custom options
+  o RIP: Improve checks for authenticated packets
+  o EVPN: Fix handling of BUM routes in route notifications
+  o Kernel: Fix route update when recycling route IDs
+  o RPKI: Fix handling of ASPA PDUs with strange length
+  o RPKI: Fix string buffer handling in rpki_log_packet()
+  o BFD: Hotfix for request reference cleanup
+  o CLI: Fix crashes on premature socket close
+  o Filter: Fix out-of-range bit access in trie
+  o Filter: Reset the parser state on each parse
+  o Filter: Store a function's body in the symbol it defines
+  o IO: Init random seed in threads.
+  o Lib: Fix race condition in mslab
+  o Lib: Fix stack overflow in bt_fmt_bytestr()
+  o Lockfree journal: Fix item size handling
+  o Lockfree journal: Remove unnecessary seq_cst ordering
+  o Nest: Fix IPv6 prefix handling in flowspec validation
+  o Nest: Fix NULL-pointer access in route export
+  o Nest: Fix over-read in ea_list_copy()
+  o Nest: Fix zero-sized VLA in ea_do_prune()
+  o Proto: Cleanup must be called from a clean context
+  o Table: Fix route ID map update for obsolete routes in merged export
+  o Table: Fix sentinel node leak
+  o Thread status: Fix improbable use-after-free
+  o Doc: Fix type of weight parameter of static route
+
 Version 3.4.0 (2026-10-12)
   o Merged 2.20.0
 
