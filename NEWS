@@ -1,3 +1,23 @@
+Version 2.17.8 (2026-11-30)
+  o BGP: Allocate buffer for notification data in bgp_error()
+  o BGP: Fix memory leaks of hostname capability
+  o BGP: Fix endianess in version mismatch error notification
+  o BGP: Replace stack allocation with tmp_alloc()
+  o OSPF: Avoid unbounded stack buffer in show ospf state command
+  o OSPF: Fix special case of receiving self-originated network-LSA
+  o RIP: Improve checks for authenticated packets
+  o RAdv: Fix protocol template handling for RDNSS/DNSSL/custom options
+  o RPKI: Fix full refresh for ASPA records
+  o RPKI: Fix handling of ASPA PDUs with strange length
+  o RPKI: Fix string buffer handling in rpki_log_packet()
+  o Filter: Fix out-of-range bit access in trie
+  o Filter: Reset the parser state on each parse
+  o Filter: Store a function's body in the symbol it defines
+  o Nest: Fix IPv6 prefix handling in flowspec validation
+  o Doc: Contribution rules update and restructuralization
+  o Doc: Fix description of import reconfiguration
+  o Doc: Fix type of weight parameter of static route
+
 Version 2.17.7 (2026-10-02)
   o OSPF: Fix LSA length overflow
   o RAdv: Add hop limit validation
