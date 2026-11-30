@@ -1,3 +1,20 @@
+Version 2.20.1 (2026-11-30)
+  o BGP: Allocate buffer for notification data in bgp_error()
+  o BGP: Fix memory leaks of hostname capability
+  o BGP: Fix endianess in version mismatch error notification
+  o OSPF: Fix special case of receiving self-originated network-LSA
+  o RIP: Improve checks for authenticated packets
+  o RAdv: Fix protocol template handling for RDNSS/DNSSL/custom options
+  o RPKI: Fix full refresh for ASPA records
+  o RPKI: Fix string buffer handling in rpki_log_packet()
+  o RPKI: Fix handling of ASPA PDUs with strange length
+  o Filter: Store a function's body in the symbol it defines
+  o Filter: Reset the parser state on each parse
+  o Filter: Fix out-of-range bit access in trie
+  o Nest: Fix IPv6 prefix handling in flowspec validation
+  o Lib: Fix stack overflow in bt_fmt_bytestr()
+  o Doc: Fix type of weight parameter of static route
+
 Version 2.20.0 (2026-10-12)
   o BGP: Allow ignoring OTC
   o BGP: EVPN ESI attribute support
