@@ -12,7 +12,7 @@
  *  - bitefield exists - bit set for each page which is fully set and working. Again, you can change
  *    this bit if and only if you managed to set the full_or_owned bit in the first place.
  *  - the actual pointers to the pages
- *  - full_heads_count - used to determine if we can still allocate its heads - increased before
+ *  - full_heads - used to determine if we can still allocate its heads - increased before
  *    any attempt to grab a data head, decreased if attempt unsuccesful or if a datapage is deleted.
  *  - heads_count - used to determine if we can free this head - increase when new data head
  *    is allocated, decrease when a head is freed
@@ -42,13 +42,15 @@
  * (Still not explaining moving in the tree of pages, there will be separate section.)
  * 
  * Grabing a partialy filled abandoned head
+ * 0) We keep heads_count increase in the level 0 metapage.
  * 1) Find a head with bit exists set, full_or_owned unset. If there is no such bit, look for different metapage.
  * 2) Set bit full_or_owned. This must be done atomicaly and checked we won the race.
  *    - If we lost, go back to 1)
  * 3) Set last_abandoned to 0x00.
- * 4) Start allocating, head is yours!
+ * 4) Start allocating, head is yours! (decrease heads_count in meta page, as written in Looking for a datapage 7))
  * 
  * Allocating new data page from meta page:
+ * 0) We keep heads_count increase in the level 0 metapage.
  * 0) Check there are no partialy empty abandoned heads (bit exists set, full_or_owned unset).
  * 1) Find a place with bit full_or_owned unset and bit exists unset. IF exists IS UNSET AND full_or_owned SET,
  *    DO NOT TOUCH IT.
@@ -58,6 +60,24 @@
  * 3) We own the space now and nobody should be waiting for us. Allocate the page, set its bitefield,
  *    set its last_abandoned to 0x00, and set exists bit.
  * 4) Start allocating.
+ * 
+ *  
+ * Bubbling full_or_owned bits
+ * When we allocate and hit maximum pages in level 0 metapage or if we free and make first partial head in level 0
+ * meta page, we need to recursively flip the full_or_owned bit in metapages above us. This is how it is done:
+ * 0) we updated num_full of a metapage from maximum - 1 to maximum or from maximum to maximum - 1
+ *    - at this point, we are the reason heads_count in the meta page can not reach 0.
+ * 1) If the new value of num_full == maximum, we want the bit in mother to be 1, else 1
+ * 2) Set/unset the bit in mother datapage unconditionally to our desired value
+ * 3) read the old value of the full_or_own bit. If we did not make a change, we return.
+ * 4) update num_full in mother - if we set 1, incresade by 1, if se set 0, decrease by 1
+ * 5) If we updated the num_full from maximum - 1 to maximum or from maximum to maximum - 1,
+ *    go recursively to higher level.
+ * 6) Check the num_full in child we went from once again - if we set full_or_own to 1, is the num_full still at maximum?
+ *    if we set full_or_own to 0, is still num_full < maximum?
+ *    -> yes - return
+ *    -> no - go back to 2)
+ * 
  * 
  * Allocating from owned head
  * 1) Check if num_full is already at the maximum number of items.
@@ -75,21 +95,28 @@
  * Free an item
  * 1) Unset corresponding bit in used_bits.
  * 2) In last_abandoned set last and unset abandoned (0x10), remember old last_abandoned value
- * 3) If abandoned was set, assert full_or_owned, unset it.
+ * 3) If abandoned was set
+ *    - assert full_or_owned, unset it.
+ *    - decrease num_full in mother datapage
+ *      - if num_full was at its maximum, bubble full_or_owed bit upwards
  * 4) Increase active_threads in mother meta page
- * 5) Decrease num_full.
+ * 5) Decrease num_full. Once we do it, we lose rights to the data page and keep only active_threads to mother data page.
  * 6) If num_full was > 1, decrease active_threads in mother meta page, return.
  * 7) Try to set full_or_owned. If it was already taken, decrease active_threads in mother meta page, return.
- * 8) If exist unset, someone already freed the page. Decrease active_threads in mother meta page, return.
- * 9) Refresh pointer to the page. (It would be NULL is we skip 7).)
+ *    (Someone is allocating from the head or someone is already freeing the head.)
+ * 8) If exist unset, someone already freed the page. Unset full_or_owned, decrease active_threads
+ *    in mother meta page, return. (We keep active_threads in level 0 meta page, not in the data page. Meta page can not
+ *    be freed, data page can since we dropped num_full. If meta page needs to be freed, the last thread )
+ * 9) Refresh pointer to the page. (It would be NULL is we skip 8).)
  * 10) Check the num_full (of the refreshed page) is 0.
  *    - If num_full > 0: Increase num_full, unset full_or_owned. Then we are in the exact same situation as at 4). Start
- *      from there again.
+ *      from there again. (We can not just leave the page - what if someone decrease the num_full to 0 and found us
+ *      keeping the full_or_owned?)
  * 10) No one can get the page, no one can increase num_full, no one can free from it.
  * 11) Set exists to 0.
  * 12) Actually free the page
  * 13) Unset full_or_owned
- * 10) We need to decrease the number of heads count in mother page -> to be continued in next section - Free a metapage
+ * 10) We need to decrease the number of heads_count in mother page -> to be continued in next section - Free a metapage
  * 
  * 
  * Why does this work?
@@ -181,44 +208,80 @@
  *        - Go to I) (remain in critical section, child is our current page now)
  *        If not found:
  *        i) leave critical section
- *        ii) increase num_heads
- *        iii) if old num_heads > maximum number of heads
- *          - num_heads--, if num_heads == 0 now, go back to ii)
+ *        ii) increase heads_count
+ *        iii) if old heads_count > maximum number of heads
+ *          - heads_count--, if heads_count == 0 now, go back to ii)
  *          - active_threads--, start from 1) (race occured)
- *        iv) allocate new head, init it, level = current page level + 1
+ *        iv) allocate new head, init it, level = current page level - 1
  *        v) find a page with exists unset - there must be at least one
  *        vi) get full_or_own of that page. If not succeed, look for an other.
  *            a) If succeed, but exists is set
  *              - get the pointer
  *              - increase active_threads of picked page
- *              - decrease num_heads of current page (We can do that, because the page has at least this picked child)
+ *              - decrease heads_count of current page and active_threads of current page
+ *                  (We can do that, because the page has at least this picked child)
  *              - drop full_or_owned of the picked page (We can do that because we will alocate here. The only reason to leave
  *                is full page, but full page means we can do that.)
  *              - picked page is new current page, continue to III)
  *            b) Succeed, pointer still not there
  *              - set index of the new page, set exist bit, place pointer
  *              - set active_threads to 1
+ *              - decrease active_threads of current page
  *              - drop full_or_owned of the picked page (We can do that because we will alocate here. The only reason to leave
- *                is full page, but full page means we can do that.)
+ *                is full page, but full page means we can do that.) Dropping full_or_own here causes implicit lose of heads_count,
+ *                because once the page is accesible, it is deletable. It is ok, we keep active threads here.
  *              - picked page is new current page, continue to III)
- * ---TODO: read the instructions below again on monday, they might not be correct now
- * 3) Increase heads_count, leave rcu section
- * 4) Increase full_heads_count. If it is too big, set bit full_or_owned in mother page and increase its full_heads_count.
- *    Repeat as long as usecounts are too big or until we reach the root or there is level difference between parent and child greater than 1.
- * 5) Try to get partial head - Grabing a partialy filled abandoned head
- * 6) If 4) was no success, allocate new head - Allocating new head from given page of data heads
- * 7) If 4) was success, decrease heads_count (and assert it was > 1)
+ * (Now we have level 0 head)
+ * 3) Increase heads_count, then decrease active_threads (keeping active threads would be nice, but we do not want
+ *      freeing threads to wait for too long in case of race.)
+ * 4) Increase full_heads count. If it is at the maximum of heads now, bubble it upwards (Bubbling full_or_owned bits)
+ *    - If it is more than maximum, possible race occured
+ *      - increase active_threads in current head (if there is freeing thread, it must wait)
+ *      - decrease full_heads
+ *      - decrease heads_count (we still keep active_threads, no one could free the current head)
+ *      - if heads_count < maximum of heads, we might increase it, decrease active_heads and start 4) again
+ *          - if we decreased heads_count to 0, we have to increase it again, decrease active_heads and start 4) again
+ *      - decrease active_heads and start from 1) again
+ * 5) Try to get partial head (Grabing a partialy filled abandoned head)
+ * 6) If 5) was no success, allocate new head (Allocating new head from given page of data heads). It is possible
+ *    to find a suitable head - partial or empty space for a head, because we increased full_heads. But if we are unable
+ *    to find any suitable head for too long, we might behave as if full_heads was more than maximum.
+ * 7) If 5) was success, decrease heads_count (and assert it was > 1) Our level 0 data page can not be freed, because we still
+ *    implicitly keep heads_count. Our picked data page keeps one heads_count increase.
  * 
  * Free a metapage
  * It is possible to remove only pages with no children.
- * 
- * 1) Keep triing to decrease heads_count of parent metapage by atomic compare exchange by 1 until
- *    success or heads_count == 1.
- * 2) If heads_count succesfuly decreased, return.
+ * 0) We keep active_threads in mother meta page (level 0) and need to decrease its heads_count
+ * 1) decrease heads_count
+ * 2) if heads_count > 0 now, we just decrease active_threads and leave. (Once we decrease the active_threads,
+ *      we can not touch the head again.)
  * 3) set full_or_owned for current metapage.
- *    - if full_or_owned was already set, go to 1)
+ *    - if full_or_owned was already set, it means someone is already trying to delete the head. This might happen,
+ *        if a quick allocating thread managed to allocate and fullfill a data head under us, and second freeing thread
+ *        managed to empty and delete it. In this case, our current head could never be freed, because we keep active_threads.
+ *        -> decrease active_threads and leave.
  * 4) rcu_sync
- * 5) RELOAD POINTER TO THE PAGE
- * 6) if heads_count > 0 leave
- * 7) set exist to 0, free the page and repeate on parent if heads_count is zero
+ *    - no allocating thread can come now.
+ * 5) wait until we are the only ones keeping active_threads.
+ * 6) if heads_count > 0 - we lost the race with alloc
+ *    - unset full_or_owned
+ *    - check heads_count is still > 0. If it is 0, repeat from 2)
+ *      If it is greater, just decrease active_threads and leave.
+ * 7) set exist to 0, free the page, increase parent active_threads (we are those who keep num_full of
+ *    the parent up, touching active_threads is ok even when the child is already gone.)
+ * 
+ * Why does it work:
+ * - Never go down the tree without rcu critical section
+ * - Never add/delete a page without setting full_or_owned.
+ * - Never leave full_or_owned page withou making sure it is not empty
+ * - If we decreased num_full of the page to zero, try to grab full_or_owned of a page and try to free a page.
+ * - If allways wait for rcu and active_threads before deleting an empty page.
+ *
+ * 
+ * Deleting a thread
+ * 0) We keep full_or_own of a page and want to get rid of it
+ * 1) if num_full > 0, try to exchange last_abandoned 0x00 -> 0x01. If success, leave.
+ *    (This step is necessary only if the data head is full.)
+ * 2) increase num_full (because we both do not lose access to the page and can reuse freeing mechanism we already have.)
+ * 3) Continue from 2) in Free an item
  */ 
