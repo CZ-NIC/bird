@@ -338,6 +338,7 @@ int_set_del(struct linpool *pool, const struct adata *list, u32 val)
     if (l[i] != val)
       *k++ = l[i];
 
+  res->length = (byte *) k - res->data;
   return res;
 }
 
@@ -365,6 +366,7 @@ ec_set_del(struct linpool *pool, const struct adata *list, u64 val)
 	*k++ = l[i+1];
       }
 
+  res->length = (byte *) k - res->data;
   return res;
 }
 
@@ -387,6 +389,7 @@ lc_set_del(struct linpool *pool, const struct adata *list, lcomm val)
     if (! lc_match(l, i, val))
       k = lc_copy(k, l+i);
 
+  res->length = (byte *) k - res->data;
   return res;
 }
 
