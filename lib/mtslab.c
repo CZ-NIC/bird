@@ -175,7 +175,18 @@
  * Metapages
  * =========
  * On the beggining, there is one metapage. Once it is full, next metapages are build above it in a tree structure
- * and the original metapage remains as the first leaf.
+ * and the original metapage remains as the first leaf. The root is on the greatest level, let's say n, metapages under leaf
+ * are level n-1, under them is level n-2 ect. Metapages containing pointers of datapages are considered to be on level 0.
+ * (Data pages do not need formal level.) For simplification, no level can be skipped.
+ * 
+ * How does it work:
+ * - Allways enter rcu critical section before going down the tree.
+ *   - Freeing thread forbids the way to deleted page (sets full_or_own) and then waits for rcu synchronise before freeing the meta page
+ * - Increase active_threads in a meta page each time we need to keep the page which can be possibly freed.
+ *   (Increasing heads_count without offering an actual page makes it not possible to free)
+ * - Never leave page, where we have set full_or_owned without making sure it is not empty.
+ * - If we decreased heads_count of the page to zero, try to grab full_or_owned of a page and try to free a page.
+ * - Set full_or_owned of a page before adding its pointer to mother.
  * 
  * Looking for a datapage
  * 1) Enter rcu critical section. (No one is going to delete the root... ...but someone might put a page above it.)
@@ -270,12 +281,6 @@
  * 7) set exist to 0, free the page, increase parent active_threads (we are those who keep num_full of
  *    the parent up, touching active_threads is ok even when the child is already gone.)
  * 
- * Why does it work:
- * - Never go down the tree without rcu critical section
- * - Never add/delete a page without setting full_or_owned.
- * - Never leave full_or_owned page withou making sure it is not empty
- * - If we decreased num_full of the page to zero, try to grab full_or_owned of a page and try to free a page.
- * - If allways wait for rcu and active_threads before deleting an empty page.
  *
  * 
  * Deleting a thread
