@@ -32,6 +32,19 @@ At some time in future, there may be specific types with saturation semantics,
 defined explicitly, but changing the default arithmetics behavior is not
 a reasonable thing to do.
 
+## BGP
+
+### Limiting attribute length
+
+BIRD reserves the last 1024 bytes of the TX buffer for NLRIs, and won't append
+another NLRI if its maximum possible size could possibly overflow.
+This limitation allows the code to simply not check for buffer overflow
+at every single write when encoding the NLRIs.
+
+The downside of this is that if the UPDATE message would otherwise fit,
+we don't send it anyway, possibly causing unnecessary withdrawals
+in corner cases. We consider this to be a reasonable cost.
+
 ## RIP
 
 ### RIP cryptographic authentication accepts replayed packets with the current sequence number
