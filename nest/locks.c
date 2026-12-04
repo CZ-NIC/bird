@@ -64,6 +64,7 @@ olock_free(resource *r)
 
   OBJ_LOCK;
   DBG("olock: Freeing %p\n", l);
+  log("olock: Freeing %p\n", l);
   switch (l->state)
     {
     case OLOCK_STATE_FREE:
@@ -81,17 +82,21 @@ olock_free(resource *r)
 	{
 	  SKIP_BACK_DECLARE(struct object_lock, q, n, n);
 
+	  ASSERT_DIE(q->state == OLOCK_STATE_WAITING);
+
 	  /* Remove this candidate from waiters list */
 	  rem_node(n);
 
 	  /* Move waiter lists */
-	  DBG("olock: -> %p becomes locked\n", n);
+	  DBG("olock: -> %p becomes locked\n", q);
+	  log("olock: -> %p becomes locked\n", q);
 	  add_tail_list(&q->waiters, &l->waiters);
 
 	  /* Add the new olock to olock_list */
 	  add_head(&olock_list, n);
 
 	  /* Inform */
+	  log("olock: -> %p acquired, sending event", q);
 	  q->state = OLOCK_STATE_LOCKED;
 	  ev_send(q->target, &q->event);
 	}
@@ -137,6 +142,7 @@ olock_new(pool *p)
 {
   struct object_lock *l = ralloc(p, &olock_class);
 
+  log("olock: new olock %p", l);
   l->state = OLOCK_STATE_FREE;
   init_list(&l->waiters);
   return l;
@@ -169,6 +175,7 @@ olock_acquire(struct object_lock *l)
 	  l->state = OLOCK_STATE_WAITING;
 	  add_tail(&q->waiters, &l->n);
 	  DBG("olock: %p waits\n", l);
+	  log("olock: %p waits\n", l);
 
 	  OBJ_UNLOCK;
 	  return;
@@ -176,6 +183,7 @@ olock_acquire(struct object_lock *l)
     }
 
   DBG("olock: %p acquired immediately\n", l);
+  log("olock: %p acquired immediately\n", l);
   add_head(&olock_list, &l->n);
 
   l->state = OLOCK_STATE_LOCKED;
@@ -194,6 +202,7 @@ void
 olock_init(void)
 {
   DBG("olock: init\n");
+  log("olock: init\n");
   init_list(&olock_list);
   olock_domain = DOMAIN_NEW(attrs);
   DOMAIN_SETUP(attrs, olock_domain, "Object lock", NULL);
