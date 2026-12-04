@@ -85,7 +85,7 @@ olock_free(resource *r)
 	  rem_node(n);
 
 	  /* Move waiter lists */
-	  DBG("olock: -> %p becomes locked\n", n);
+	  DBG("olock: -> %p becomes locked\n", q);
 	  add_tail_list(&q->waiters, &l->waiters);
 
 	  /* Add the new olock to olock_list */
