@@ -362,7 +362,8 @@ ip4_pton(const char *a, ip4_addr *o)
   i=4;
   while (i--)
   {
-    char *d, *c = strchr(a, '.');
+    const char *c = strchr(a, '.');
+    char *d;
     if (!c != !i)
       return 0;
     l = bstrtoul10(a, &d);

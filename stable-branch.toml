@@ -5,12 +5,12 @@ repo = "."
 branches = [
   "master",
   "stable-v2.17",
-  "stable-v2.18", 
-  "stable-v2.19", 
+  "stable-v2.19",
+  "stable-v2.20",
   "thread-next",
   "stable-v3.1",
-  "stable-v3.2", 
   "stable-v3.3",
+  "stable-v3.4",
 ]
 
 hide_merges = true
@@ -23,16 +23,14 @@ threshold = 0.80    # commit title similarity required to group commits (0–1)
 by_author = true   # also require the same author
 
 [beginnings]
-"stable-v2.17"	= "v2.17.7"
-"stable-v2.18"	= "v2.18.4"
-"stable-v2.19"	= "v2.19.3"
-"stable-v2.20"	= "1f5d2f4fd60e2f5ca1b2ba87852c56b5c0c78c93"
-"master"	= "1f5d2f4fd60e2f5ca1b2ba87852c56b5c0c78c93"
-"stable-v3.1"	= "v3.1.9"
-"stable-v3.2"	= "v3.2.4"
-"stable-v3.3"	= "v3.3.3"
-"stable-v3.4"	= "5bed739703b640fc5e7a22b6c39bbe86ba98d3da"
-"thread-next"	= "5bed739703b640fc5e7a22b6c39bbe86ba98d3da"
+"stable-v2.17"	= "v2.17.8"
+"stable-v2.19"	= "v2.19.4"
+"stable-v2.20"	= "v2.20.1"
+"master"	= "9e7a402cbd69e4ac80b0e90db518531c26524b24"
+"stable-v3.1"	= "v3.1.10"
+"stable-v3.3"	= "v3.3.4"
+"stable-v3.4"	= "v3.4.1"
+"thread-next"	= "251971e484f8b067380ad5642992303bf0fa9f5c"
 
 [filter.hide_if]
 Target = [ "minor" ]

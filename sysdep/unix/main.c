@@ -195,7 +195,7 @@ read_iproute_table(struct config *conf, char *file, char *prefix, uint max)
 
 #define CONFIG_COMMIT(cf, ...)	({ CONFIG_REF_LOCAL(cr, cf); config_commit(&cr, __VA_ARGS__); })
 
-static char *config_name = PATH_CONFIG_FILE;
+static const char *config_name = PATH_CONFIG_FILE;
 
 static int
 cf_read(byte *dest, uint len, int fd)
