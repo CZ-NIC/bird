@@ -42,7 +42,7 @@ static char *opt_list = "s:vrl";
 static int verbose, restricted, once;
 static char *init_cmd;
 
-static char *server_path = PATH_CONTROL_SOCKET;
+static const char *server_path = PATH_CONTROL_SOCKET;
 static int server_fd;
 static byte server_read_buf[SERVER_READ_BUF_LEN];
 static byte *server_read_pos = server_read_buf;

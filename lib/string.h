@@ -42,10 +42,10 @@ int bstrbintohex(const byte *b, size_t len, char *buf, size_t size, char delim) 
 
 int patmatch(const byte *pat, const byte *str);
 
-static inline char *xbasename(const char *str)
+static inline const char *xbasename(const char *str)
 {
-  char *s = strrchr(str, '/');
-  return s ? s+1 : (char *) str;
+  const char *s = strrchr(str, '/');
+  return s ? s+1 : str;
 }
 
 static inline char *

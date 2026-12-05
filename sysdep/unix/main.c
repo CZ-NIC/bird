@@ -190,7 +190,7 @@ read_iproute_table(struct config *conf, char *file, char *prefix, uint max)
 #endif // PATH_IPROUTE_DIR
 
 
-static char *config_name = PATH_CONFIG_FILE;
+static const char *config_name = PATH_CONFIG_FILE;
 
 static int
 cf_read(byte *dest, uint len, int fd)
