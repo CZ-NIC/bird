@@ -55,6 +55,7 @@
 #include "nest/iface.h"
 #include "nest/route.h"
 #include "nest/protocol.h"
+#include "nest/locks.h"
 #include "filter/filter.h"
 #include "conf/conf.h"
 #include "lib/string.h"
@@ -942,6 +943,45 @@ krt_init(struct proto_config *CF)
   return &p->p;
 }
 
+static void
+krt_start_done(struct krt_proto *p)
+{
+  ASSERT_DIE(p->p.proto_state == PS_DOWN_XX || p->p.proto_state == PS_START);
+  ASSERT_DIE(enlisted(&p->krt_node));
+  ASSERT_DIE(p->lock->state == OLOCK_STATE_LOCKED);
+
+  int s = krt_sys_start(p);
+
+  ASSERT_DIE(s);
+  krt_scan_timer_start(p);
+
+  if (p->p.gr_recovery && KRT_CF->graceful_restart)
+    p->p.main_channel->gr_wait = 1;
+
+  proto_notify_state(&p->p, PS_UP);
+}
+
+static void
+krt_start_locked(void *_p)
+{
+  struct krt_proto *p = _p;
+
+  ASSERT_DIE(p->p.proto_state == PS_DOWN_XX || p->p.proto_state == PS_START);
+  ASSERT_DIE(p->lock->state == OLOCK_STATE_LOCKED);
+  ASSERT_DIE(!enlisted(&p->krt_node));
+
+  log("Protocol %s acquired lock on KRT %d:%d", p->p.name, p->lock->inst, p->lock->port);
+
+  add_tail(&krt_proto_list, &p->krt_node);
+
+  krt_scan_timer_start(p);
+
+  if (p->p.gr_recovery && KRT_CF->graceful_restart)
+    p->p.main_channel->gr_wait = 1;
+
+  proto_notify_state(&p->p, PS_UP);
+}
+
 static int
 krt_start(struct proto *P)
 {
@@ -960,24 +1000,50 @@ krt_start(struct proto *P)
 
   bmap_init(&p->sync_map, p->p.pool, 1024);
   bmap_init(&p->seen_map, p->p.pool, 1024);
-  add_tail(&krt_proto_list, &p->krt_node);
 
   /* Disable exports until initial scan is done.
    * This is needed if somebody happens to restart the kernel protocol. */
   p->p.rt_notify = NULL;
 
-  if (!krt_sys_start(p))
+  ASSERT_DIE(!p->lock);
+
+  struct object_lock *lock = olock_new(p->p.pool);
+  lock->type = OBJLOCK_RTABLE;
+  lock->port = p->af;			    /* Abuse port field for storing AF family */
+  lock->inst = krt_table_id(p);
+  lock->target = proto_event_list(&p->p);
+  lock->event  = (event) {
+    .hook = krt_start_locked,
+    .data = p,
+  };
+
+  p->lock = lock;
+
+  log("Protocol %s creating new olock 0x%p for KRT %d:%d", p->p.name, p->lock, p->lock->inst, p->lock->port);
+  log("Protocol %s trying to acquire olock 0x%p for KRT %d:%d", p->p.name, p->lock, p->lock->inst, p->lock->port);
+
+  int start = 0;
+  start = krt_sys_start(p);
+
+  /*
+  if (!start)
   {
-    rem_node(&p->krt_node);
+    olock_acquire(p->lock);
+    ASSERT_DIE(p->lock->state == OLOCK_STATE_WAITING);
+    ASSERT_DIE(olock_count(p->lock) == 1);
     return PS_START;
   }
+  */
 
-  krt_scan_timer_start(p);
+  //int count = olock_count(p->lock);
+  //ASSERT_DIE(count == 0);
+  olock_acquire(p->lock);
+  //ASSERT_DIE(p->lock->state == OLOCK_STATE_LOCKED);
+  //log("Protocol %s acquired olock 0x%p for KRT %d:%d", p->p.name, p->lock, p->lock->inst, p->lock->port);
 
-  if (p->p.gr_recovery && KRT_CF->graceful_restart)
-    p->p.main_channel->gr_wait = 1;
-
-  return PS_UP;
+  /* If we acquired lock immediately, krt_start_locked() will be called by lock event.
+   * We cannot return PS_UP before then. */
+  return PS_START;
 }
 
 static int
@@ -985,7 +1051,8 @@ krt_shutdown(struct proto *P)
 {
   struct krt_proto *p = (struct krt_proto *) P;
 
-  krt_scan_timer_stop(p);
+  if (p->scan_timer)
+    krt_scan_timer_stop(p);
 
   if (p->p.proto_state == PS_START)
     return PS_FLUSH;
@@ -1020,6 +1087,14 @@ krt_shutdown(struct proto *P)
   }
   else
     krt_cleanup(p);
+
+  ASSERT_DIE(p->lock);
+  log("Protocol %s shutting down", p->p.name);
+  log("Protocol %s released olock 0x%p on KRT %d:%d", p->p.name, p->lock, p->lock->inst, p->lock->port);
+  //rfree(p->lock);
+  olock_free(p->lock);
+  p->lock = NULL;
+
   return PS_FLUSH;
 }
 

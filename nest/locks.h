@@ -41,13 +41,18 @@ struct object_lock {
   list waiters;		/* Locks waiting for the same resource */
 };
 
+extern list olock_list;
+
 struct object_lock *olock_new(pool *);
 void olock_acquire(struct object_lock *);
 void olock_init(void);
+void olock_free(struct object_lock *);
+int olock_count(const struct object_lock *);
 
 #define OBJLOCK_UDP 1			/* UDP port */
 #define OBJLOCK_TCP 2			/* TCP port */
 #define OBJLOCK_IP 3			/* IP protocol */
+#define OBJLOCK_RTABLE 4		/* Routing table */
 
 #define OLOCK_STATE_FREE 0
 #define OLOCK_STATE_LOCKED 1

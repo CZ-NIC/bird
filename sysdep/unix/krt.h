@@ -69,6 +69,7 @@ struct krt_proto {
     KPS_PRUNING,
     KPS_LEARNING,
   } sync_state;			/* What is happening with the table sync routine */
+  struct object_lock *lock;	/* Object lock for connected kernel routing table */
 };
 
 extern pool *krt_pool;
@@ -93,6 +94,12 @@ krt_get_sync_error(struct krt_proto *p, struct rte *e)
   return (p->p.proto_state == PS_UP) &&
     bmap_test(&p->p.main_channel->export_accepted_map, e->id) &&
     !bmap_test(&p->sync_map, e->id);
+}
+
+static inline u32
+krt_table_id(struct krt_proto *p)
+{
+  return KRT_CF->sys.table_id;
 }
 
 /* Values for rte->u.krt_sync.src */

@@ -1616,12 +1616,6 @@ kif_do_scan(struct kif_proto *p UNUSED)
  *	Routes
  */
 
-static inline u32
-krt_table_id(struct krt_proto *p)
-{
-  return KRT_CF->sys.table_id;
-}
-
 static HASH(struct krt_proto) nl_table_map;
 
 #define RTH_KEY(p)		p->af, krt_table_id(p)
@@ -2884,14 +2878,19 @@ krt_sys_start(struct krt_proto *p)
     {
       log(L_ERR "%s: Kernel table %u already registered by %s",
 	  p->p.name, krt_table_id(p), old->p.name);
+
+      log("krt_sys_start: -> %s cannot be connected to KRT %d:%d", p->p.name, krt_table_id(p), p->af);
       return 0;
     }
 
   HASH_INSERT2(nl_table_map, RTH, krt_pool, p);
+  ASSERT_DIE(HASH_FIND(nl_table_map, RTH, p->af, krt_table_id(p)));
 
   nl_open();
   nl_open_async();
   nl_update_async_bufsize();
+
+  log("krt_sys_start: -> %s has been connected to KRT %d:%d", p->p.name, krt_table_id(p), p->af);
 
   return 1;
 }
@@ -2901,7 +2900,12 @@ krt_sys_shutdown(struct krt_proto *p)
 {
   nl_update_async_bufsize();
 
+  ASSERT_DIE(nl_table_map.count == 1);
   HASH_REMOVE2(nl_table_map, RTH, krt_pool, p);
+
+  log("krt_sys_start: -> %s has been disconnected from KRT %d:%d", p->p.name, krt_table_id(p), p->af);
+  struct krt_proto *q = HASH_FIND(nl_table_map, RTH, p->af, krt_table_id(p));
+  ASSERT_DIE(!q);
 }
 
 int

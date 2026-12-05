@@ -36,7 +36,7 @@
 #include "nest/locks.h"
 #include "nest/iface.h"
 
-static list olock_list;
+list olock_list;
 
 static DOMAIN(attrs) olock_domain;
 #define OBJ_LOCK	LOCK_DOMAIN(attrs, olock_domain)
@@ -55,11 +55,27 @@ olock_same(struct object_lock *x, struct object_lock *y)
     ipa_equal_wildcard(x->addr_local, y->addr_local);
 }
 
-static void
-olock_free(resource *r)
+int olock_count(const struct object_lock *l)
+{
+  int count = 0;
+  node *n;
+
+  WALK_LIST(n, olock_list)
+  {
+    struct object_lock *q = SKIP_BACK(struct object_lock, n, n);
+
+    if (olock_same(l, q))
+      count++;
+  }
+
+  return count;
+}
+
+void
+olock_free(struct object_lock *l)
 {
   /* Called externally from rfree() */
-  SKIP_BACK_DECLARE(struct object_lock, l, r, r);
+  //SKIP_BACK_DECLARE(struct object_lock, l, r, r);
   node *n;
 
   OBJ_LOCK;
@@ -108,6 +124,9 @@ olock_free(resource *r)
     default:
       ASSERT(0);
     }
+
+  memset(l, 0xfa, sizeof(*l));
+
   OBJ_UNLOCK;
 }
 
@@ -125,7 +144,7 @@ olock_dump(struct dump_request *dreq, resource *r)
 static const struct resclass olock_class = {
   .name = "ObjLock",
   .size = sizeof(struct object_lock),
-  .free = olock_free,
+  //.free = olock_free,
   .dump = olock_dump,
 };
 
@@ -140,7 +159,10 @@ static const struct resclass olock_class = {
 struct object_lock *
 olock_new(pool *p)
 {
-  struct object_lock *l = ralloc(p, &olock_class);
+  //struct object_lock *l = ralloc(p, &olock_class);
+  struct object_lock *l = xmalloc(sizeof(*l));
+  memset(l, 0, sizeof(*l));
+  l->r.class = &olock_class;
 
   log("olock: new olock %p", l);
   l->state = OLOCK_STATE_FREE;
