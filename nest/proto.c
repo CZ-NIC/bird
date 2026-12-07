@@ -64,7 +64,7 @@ static inline int channel_is_active(struct channel *c)
 { return (c->channel_state == CS_START) || (c->channel_state == CS_UP); }
 
 static inline int channel_reloadable(struct channel *c)
-{ return c->proto->reload_routes && c->reloadable; }
+{ return c->reload_routes && c->reloadable; }
 
 static inline void
 channel_log_state_change(struct channel *c)
@@ -187,6 +187,13 @@ proto_add_channel(struct proto *p, struct channel_config *cf)
   c->last_state_change = current_time();
   c->reloadable = 1;
 
+  /* Transitional: propagate common protocol hooks into channels */
+  c->rt_notify = p->rt_notify;
+  c->preexport = p->preexport;
+  c->reload_routes = p->reload_routes;
+  c->feed_begin = p->feed_begin;
+  c->feed_end = p->feed_end;
+
   init_list(&c->roa_subscriptions);
 
   CALL(c->channel->init, c, cf);
@@ -269,8 +276,8 @@ channel_feed_loop(void *ptr)
   /* Start feeding */
   if (!c->feed_active)
   {
-    if (c->proto->feed_begin)
-      c->proto->feed_begin(c, !c->refeeding);
+    if (c->feed_begin)
+      c->feed_begin(c, !c->refeeding);
 
     c->refeed_pending = 0;
   }
@@ -302,8 +309,8 @@ channel_feed_loop(void *ptr)
   c->export_state = ES_READY;
   channel_log_state_change(c);
 
-  if (c->proto->feed_end)
-    c->proto->feed_end(c);
+  if (c->feed_end)
+    c->feed_end(c);
 
   /* Restart feeding */
   if (c->refeed_pending)
@@ -505,7 +512,7 @@ channel_enable_export(struct channel *c)
   c->export_wait = 0;
 
   /* Resume postponed export of routes */
-  if ((c->channel_state == CS_UP) && !c->gr_wait && c->proto->rt_notify)
+  if ((c->channel_state == CS_UP) && !c->gr_wait && c->rt_notify)
     channel_start_export(c);
 }
 
@@ -702,7 +709,7 @@ channel_set_state(struct channel *c, uint state)
     if (cs == CS_DOWN)
       channel_do_start(c);
 
-    if (!c->gr_wait && !c->export_wait && c->proto->rt_notify)
+    if (!c->gr_wait && !c->export_wait && c->rt_notify)
       channel_start_export(c);
 
     channel_do_up(c);
@@ -782,7 +789,7 @@ channel_request_reload(struct channel *c)
 
   CD(c, "Reload requested");
 
-  c->proto->reload_routes(c);
+  c->reload_routes(c);
 
   /*
    * Should this be done before reload_routes() hook?
@@ -1654,7 +1661,7 @@ graceful_restart_done(timer *t UNUSED)
     WALK_LIST(c, p->channels)
     {
       /* Resume postponed export of routes */
-      if ((c->channel_state == CS_UP) && c->gr_wait && !c->export_wait && c->proto->rt_notify)
+      if ((c->channel_state == CS_UP) && c->gr_wait && !c->export_wait && c->rt_notify)
 	channel_start_export(c);
 
       /* Cleanup */

@@ -778,7 +778,6 @@ rte_trace_out(uint flag, struct channel *c, rte *e, char *msg)
 static rte *
 export_filter_(struct channel *c, rte *rt0, rte **rt_free, linpool *pool, int silent)
 {
-  struct proto *p = c->proto;
   const struct filter *filter = c->out_filter;
   struct proto_stats *stats = &c->stats;
   rte *rt;
@@ -787,7 +786,7 @@ export_filter_(struct channel *c, rte *rt0, rte **rt_free, linpool *pool, int si
   rt = rt0;
   *rt_free = NULL;
 
-  v = p->preexport ? p->preexport(c, rt) : 0;
+  v = c->preexport ? c->preexport(c, rt) : 0;
   if (v < 0)
     {
       if (silent)
@@ -891,7 +890,7 @@ do_rt_notify(struct channel *c, net *net, rte *new, rte *old, int refeed)
       rte_trace_out(D_ROUTES, c, old, "removed");
   }
 
-  p->rt_notify(p, c, net, new, old);
+  c->rt_notify(p, c, net, new, old);
 }
 
 static void
@@ -1804,7 +1803,6 @@ rte_modify(rte *old)
 int
 rt_examine(rtable *t, net_addr *a, struct channel *c, const struct filter *filter)
 {
-  struct proto *p = c->proto;
   net *n = net_find(t, a);
   rte *rt = n ? n->routes : NULL;
 
@@ -1814,7 +1812,7 @@ rt_examine(rtable *t, net_addr *a, struct channel *c, const struct filter *filte
   rte_update_lock();
 
   /* Rest is stripped down export_filter() */
-  int v = p->preexport ? p->preexport(c, rt) : 0;
+  int v = c->preexport ? c->preexport(c, rt) : 0;
   if (v == RIC_PROCESS)
     v = (f_run(filter, &rt, rte_update_pool, FF_SILENT) <= F_ACCEPT);
 
