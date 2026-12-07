@@ -952,10 +952,10 @@ krt_preexport(struct channel *C, rte *e)
 }
 
 static void
-krt_rt_notify(struct proto *P, struct channel *ch UNUSED, net *net,
+krt_rt_notify(struct channel *ch, net *net,
 	      rte *new, rte *old)
 {
-  struct krt_proto *p = (struct krt_proto *) P;
+  struct krt_proto *p = (struct krt_proto *) ch->proto;
 
   if (config->shutdown)
     return;
@@ -968,7 +968,7 @@ krt_rt_notify(struct proto *P, struct channel *ch UNUSED, net *net,
    * kernel, which would remove the new imported route instead.
    */
   rte *best = net->routes;
-  if (!new && best && (best->src->proto == P))
+  if (!new && best && (best->src->proto == &p->p))
     return;
 #endif
 
@@ -1065,11 +1065,11 @@ krt_init(struct proto_config *CF)
 
   p->p.main_channel = proto_add_channel(&p->p, proto_cf_main_channel(CF));
 
-  p->p.preexport = krt_preexport;
-  p->p.rt_notify = krt_rt_notify;
+  p->p.main_channel->preexport = krt_preexport;
+  p->p.main_channel->rt_notify = krt_rt_notify;
   p->p.if_notify = krt_if_notify;
-  p->p.reload_routes = krt_reload_routes;
-  p->p.feed_end = krt_feed_end;
+  p->p.main_channel->reload_routes = krt_reload_routes;
+  p->p.main_channel->feed_end = krt_feed_end;
 
   krt_sys_init(p);
   return &p->p;

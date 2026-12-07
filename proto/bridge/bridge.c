@@ -378,9 +378,9 @@ kbr_scan(timer *t)
 }
 
 static void
-kbr_rt_notify(struct proto *P, struct channel *c, net *net, rte *new, rte *old)
+kbr_rt_notify(struct channel *c, net *net, rte *new, rte *old)
 {
-  struct kbr_proto *p = (void *) P;
+  struct kbr_proto *p = (void *) c->proto;
   const net_addr *n = net->n.addr;
 
   /* Before first scan we do not touch the routes */
@@ -874,11 +874,11 @@ kbr_init(struct proto_config *CF)
 
   P->main_channel = proto_add_channel(P, proto_cf_main_channel(CF));
 
-  P->rt_notify = kbr_rt_notify;
+  P->main_channel->rt_notify = kbr_rt_notify;
   P->if_notify = kbr_if_notify;
-  P->preexport = kbr_preexport;
-  P->reload_routes = kbr_reload_routes;
-  P->feed_end = kbr_feed_end;
+  P->main_channel->preexport = kbr_preexport;
+  P->main_channel->reload_routes = kbr_reload_routes;
+  P->main_channel->feed_end = kbr_feed_end;
   P->rte_better = kbr_rte_better;
 
   return P;

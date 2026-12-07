@@ -2437,9 +2437,10 @@ babel_preexport(struct channel *C, struct rte *new)
  * so store it into our data structures.
  */
 static void
-babel_rt_notify(struct proto *P, struct channel *c UNUSED, struct network *net,
+babel_rt_notify(struct channel *c, struct network *net,
 		struct rte *new, struct rte *old UNUSED)
 {
+  struct proto *P = c->proto;
   struct babel_proto *p = (void *) P;
   struct babel_entry *e;
 
@@ -2545,8 +2546,14 @@ babel_init(struct proto_config *CF)
   proto_configure_channel(P, &p->ip6_channel, cf->ip6_channel);
 
   P->if_notify = babel_if_notify;
-  P->rt_notify = babel_rt_notify;
-  P->preexport = babel_preexport;
+
+  struct channel *C;
+  WALK_LIST(C, P->channels)
+  {
+    C->rt_notify = babel_rt_notify;
+    C->preexport = babel_preexport;
+  }
+
   P->rte_better = babel_rte_better;
   P->rte_igp_metric = babel_rte_igp_metric;
 

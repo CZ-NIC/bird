@@ -159,9 +159,9 @@ l3vpn_prepare_export_targets(struct l3vpn_proto *p)
 }
 
 static void
-l3vpn_rt_notify(struct proto *P, struct channel *c0, net *net, rte *new, rte *old UNUSED)
+l3vpn_rt_notify(struct channel *c, net *net, rte *new, rte *old UNUSED)
 {
-  struct l3vpn_proto *p = (void *) P;
+  struct l3vpn_proto *p = (void *) c->proto;
   struct rte_src *src = NULL;
   struct channel *dst = NULL;
   int export;
@@ -169,7 +169,7 @@ l3vpn_rt_notify(struct proto *P, struct channel *c0, net *net, rte *new, rte *ol
   const net_addr *n0 = net->n.addr;
   net_addr *n = alloca(sizeof(net_addr_vpn6));
 
-  switch (c0->net_type)
+  switch (c->net_type)
   {
   case NET_IP4:
     net_fill_vpn4(n, net4_prefix(n0), net4_pxlen(n0), p->rd);
@@ -367,9 +367,14 @@ l3vpn_init(struct proto_config *CF)
   proto_configure_channel(P, &p->vpn6_channel, proto_cf_find_channel(CF, NET_VPN6));
   proto_configure_channel(P, &P->mpls_channel, proto_cf_find_channel(CF, NET_MPLS));
 
-  P->rt_notify = l3vpn_rt_notify;
-  P->preexport = l3vpn_preexport;
-  P->reload_routes = l3vpn_reload_routes;
+  struct channel *C;
+  WALK_LIST(C, P->channels)
+  {
+    C->rt_notify = l3vpn_rt_notify;
+    C->preexport = l3vpn_preexport;
+    C->reload_routes = l3vpn_reload_routes;
+  }
+
   P->rte_better = l3vpn_rte_better;
 
   return P;

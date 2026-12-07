@@ -2585,12 +2585,8 @@ bgp_init(struct proto_config *CF)
   struct bgp_proto *p = (struct bgp_proto *) P;
   struct bgp_config *cf = (struct bgp_config *) CF;
 
-  P->rt_notify = bgp_rt_notify;
-  P->preexport = bgp_preexport;
   P->neigh_notify = bgp_neigh_notify;
-  P->reload_routes = bgp_reload_routes;
-  P->feed_begin = bgp_feed_begin;
-  P->feed_end = bgp_feed_end;
+
   P->rte_better = bgp_rte_better;
   P->rte_mergable = bgp_rte_mergable;
   P->rte_recalculate = cf->deterministic_med ? bgp_rte_recalculate : NULL;
@@ -2622,6 +2618,17 @@ bgp_init(struct proto_config *CF)
 
   /* Add neighbor channel for dynamic BGP neighbor discovery */
   proto_configure_channel(P, &p->nbr_channel, proto_cf_find_channel(CF, NET_NEIGHBOR));
+
+  /* Set channel hooks */
+  struct channel *C;
+  WALK_LIST(C, P->channels)
+  {
+    C->rt_notify = bgp_rt_notify;
+    C->preexport = bgp_preexport;
+    C->reload_routes = bgp_reload_routes;
+    C->feed_begin = bgp_feed_begin;
+    C->feed_end = bgp_feed_end;
+  }
 
   return P;
 }

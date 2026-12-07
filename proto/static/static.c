@@ -545,7 +545,7 @@ static_init(struct proto_config *CF)
   proto_configure_channel(P, &P->mpls_channel, proto_cf_mpls_channel(CF));
 
   P->neigh_notify = static_neigh_notify;
-  P->reload_routes = static_reload_routes;
+  P->main_channel->reload_routes = static_reload_routes;
   P->rte_better = static_rte_better;
   P->rte_mergable = static_rte_mergable;
 

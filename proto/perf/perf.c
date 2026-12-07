@@ -203,9 +203,9 @@ perf_loop(void *data)
 }
 
 static void
-perf_rt_notify(struct proto *P, struct channel *c UNUSED, struct network *net UNUSED, struct rte *new UNUSED, struct rte *old UNUSED)
+perf_rt_notify(struct channel *c, struct network *net UNUSED, struct rte *new UNUSED, struct rte *old UNUSED)
 {
-  struct perf_proto *p = (struct perf_proto *) P;
+  struct perf_proto *p = (struct perf_proto *) c->proto;
   p->exp++;
   return;
 }
@@ -269,9 +269,9 @@ perf_init(struct proto_config *CF)
       P->ifa_notify = perf_ifa_notify;
       break;
     case PERF_MODE_EXPORT:
-      P->rt_notify = perf_rt_notify;
-      P->feed_begin = perf_feed_begin;
-      P->feed_end = perf_feed_end;
+      P->main_channel->rt_notify = perf_rt_notify;
+      P->main_channel->feed_begin = perf_feed_begin;
+      P->main_channel->feed_end = perf_feed_end;
       break;
   }
 

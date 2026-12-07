@@ -427,9 +427,9 @@ HASH_DEFINE_REHASH_FN(AGGR_BUCK, struct aggregator_bucket);
 #define AGGR_DATA_MEMSIZE	(sizeof(struct f_val) * p->aggr_on_count)
 
 static void
-aggregator_rt_notify(struct proto *P, struct channel *src_ch, net *net, rte *new, rte *old)
+aggregator_rt_notify(struct channel *src_ch, net *net, rte *new, rte *old)
 {
-  struct aggregator_proto *p = SKIP_BACK(struct aggregator_proto, p, P);
+  struct aggregator_proto *p = SKIP_BACK(struct aggregator_proto, p, src_ch->proto);
   ASSERT_DIE(src_ch == p->src);
   struct aggregator_bucket *new_bucket = NULL, *old_bucket = NULL;
   struct aggregator_route *old_route = NULL;
@@ -689,8 +689,12 @@ aggregator_init(struct proto_config *CF)
   p->aggr_on = cf->aggr_on;
   p->merge_by = cf->merge_by;
 
-  P->rt_notify = aggregator_rt_notify;
-  P->preexport = aggregator_preexport;
+  struct channel *C;
+  WALK_LIST(C, P->channels)
+  {
+    C->rt_notify = aggregator_rt_notify;
+    C->preexport = aggregator_preexport;
+  }
 
   return P;
 }

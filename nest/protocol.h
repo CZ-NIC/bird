@@ -205,28 +205,12 @@ struct proto {
    *
    *	   if_notify	Notify protocol about interface state changes.
    *	   ifa_notify	Notify protocol about interface address changes.
-   *	   rt_notify	Notify protocol about routing table updates.
    *	   neigh_notify	Notify protocol about neighbor cache events.
-   *	   preexport	Called as the first step of the route exporting process.
-   *			It can decide whether the route shall be exported:
-   *			  -1 = reject,
-   *			   0 = continue to export filter
-   *			   1 = accept immediately
-   *	   reload_routes   Request channel to reload all its routes to the core
-   *			(using rte_update()). Returns: 0=reload cannot be done,
-   *			1= reload is scheduled and will happen (asynchronously).
-   *	   feed_begin	Notify channel about beginning of route feeding.
-   *	   feed_end	Notify channel about finish of route feeding.
    */
 
   void (*if_notify)(struct proto *, unsigned flags, struct iface *i);
   void (*ifa_notify)(struct proto *, unsigned flags, struct ifa *a);
-  void (*rt_notify)(struct proto *, struct channel *, struct network *net, struct rte *new, struct rte *old);
   void (*neigh_notify)(struct neighbor *neigh);
-  int (*preexport)(struct channel *, struct rte *rt);
-  void (*reload_routes)(struct channel *);
-  void (*feed_begin)(struct channel *, int initial);
-  void (*feed_end)(struct channel *);
 
   /*
    *	Routing entry hooks (called only for routes belonging to this protocol):
@@ -576,6 +560,28 @@ struct channel {
   struct rtable *out_table;		/* Internal table for exported routes */
 
   list roa_subscriptions;		/* List of active ROA table subscriptions based on filters roa_check() */
+
+  /*
+   *	General channel hooks:
+   *
+   *	   rt_notify	Notify channel about routing table updates.
+   *	   preexport	Called as the first step of the route exporting process.
+   *			It can decide whether the route shall be exported:
+   *			  -1 = reject,
+   *			   0 = continue to export filter
+   *			   1 = accept immediately
+   *	   reload_routes   Request channel to reload all its routes to the core
+   *			(using rte_update()). Returns: 0=reload cannot be done,
+   *			1= reload is scheduled and will happen (asynchronously).
+   *	   feed_begin	Notify channel about beginning of route feeding.
+   *	   feed_end	Notify channel about finish of route feeding.
+   */
+
+  void (*rt_notify)(struct channel *, struct network *net, struct rte *new, struct rte *old);
+  int (*preexport)(struct channel *, struct rte *rt);
+  void (*reload_routes)(struct channel *);
+  void (*feed_begin)(struct channel *, int initial);
+  void (*feed_end)(struct channel *);
 };
 
 

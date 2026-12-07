@@ -531,6 +531,10 @@ bmp_peer_down_notif_msg_serialize(buffer *stream, const struct bmp_peer_hdr_info
  *	BMP tables
  */
 
+static int bmp_preexport(struct channel *C, rte *e);
+static void bmp_rt_notify(struct channel *c, struct network *net, struct rte *new, struct rte *old);
+static void bmp_feed_end(struct channel *c);
+
 static struct bmp_table *
 bmp_find_table(struct bmp_proto *p, struct rtable *tab)
 {
@@ -558,6 +562,10 @@ bmp_add_table(struct bmp_proto *p, struct rtable *tab)
 
   bt->channel = proto_add_channel(&p->p, &cc);
   channel_set_state(bt->channel, CS_UP);
+
+  bt->channel->rt_notify = bmp_rt_notify;
+  bt->channel->preexport = bmp_preexport;
+  bt->channel->feed_end = bmp_feed_end;
 
   return bt;
 }
@@ -998,7 +1006,7 @@ bmp_send_termination_msg(struct bmp_proto *p, enum bmp_term_reason reason)
   p->sk->tbuf = NULL;
 }
 
-int
+static int
 bmp_preexport(struct channel *C UNUSED, rte *e)
 {
   /* Reject non-direct routes */
@@ -1013,10 +1021,10 @@ bmp_preexport(struct channel *C UNUSED, rte *e)
 }
 
 static void
-bmp_rt_notify(struct proto *P, struct channel *c, struct network *net,
+bmp_rt_notify(struct channel *c, struct network *net,
 		struct rte *new, struct rte *old)
 {
-  struct bmp_proto *p = (void *) P;
+  struct bmp_proto *p = (void *) c->proto;
 
   struct bgp_channel *src = (void *) (new ?: old)->sender;
   struct bgp_proto *bgp = (void *) src->c.proto;
@@ -1276,10 +1284,6 @@ bmp_init(struct proto_config *CF)
   struct proto *P = proto_new(CF);
   struct bmp_proto *p = (void *) P;
   struct bmp_config *cf = (void *) CF;
-
-  P->rt_notify = bmp_rt_notify;
-  P->preexport = bmp_preexport;
-  P->feed_end = bmp_feed_end;
 
   p->cf = cf;
   p->local_addr = cf->local_addr;
