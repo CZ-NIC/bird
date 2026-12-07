@@ -985,7 +985,11 @@ krt_shutdown(struct proto *P)
 {
   struct krt_proto *p = (struct krt_proto *) P;
 
-  krt_scan_timer_stop(p);
+  if (p->scan_timer)
+  {
+    krt_scan_timer_stop(p);
+    p->scan_timer = NULL;
+  }
 
   if (p->p.proto_state == PS_START)
     return PS_FLUSH;
