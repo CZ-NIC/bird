@@ -3253,9 +3253,6 @@ bgp_decode_nlri(struct bgp_parse_state *s, u32 afi, byte *nlri, uint len, ea_lis
   s->add_path = c->add_path_rx;
   s->mpls = c->desc->mpls;
 
-  s->hostentry = NULL;
-  s->mpls_labels = NULL;
-
   s->last_id = 0;
   s->last_src = s->proto->p.main_source;
   rt_lock_source(s->last_src);
