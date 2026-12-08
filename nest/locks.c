@@ -51,6 +51,7 @@ olock_same(struct object_lock *x, struct object_lock *y)
     x->vrf == y->vrf &&
     x->port == y->port &&
     x->inst == y->inst &&
+    x->af == y->af &&
     ipa_equal(x->addr, y->addr) &&
     ipa_equal_wildcard(x->addr_local, y->addr_local);
 }

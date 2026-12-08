@@ -55,6 +55,7 @@
 #include "nest/iface.h"
 #include "nest/route.h"
 #include "nest/protocol.h"
+#include "nest/locks.h"
 #include "filter/filter.h"
 #include "conf/conf.h"
 #include "lib/string.h"
@@ -944,6 +945,31 @@ krt_init(struct proto_config *CF)
   return &p->p;
 }
 
+static void
+krt_start_locked(void *_p)
+{
+  struct krt_proto *p = _p;
+
+  ASSERT_DIE(p->p.proto_state == PS_DOWN_XX || p->p.proto_state == PS_START);
+  ASSERT_DIE(p->lock->state == OLOCK_STATE_LOCKED);
+  ASSERT_DIE(!enlisted(&p->krt_node));
+
+  /*
+   * Object lock and krt_sys_start() must be consistent - if we acquire olock, there
+   * is no other protocol holding olock to the same table and thus krt_sys_start()
+   * must succeed as well.
+   */
+  ASSERT_DIE(krt_sys_start(p));
+
+  add_tail(&krt_proto_list, &p->krt_node);
+  krt_scan_timer_start(p);
+
+  if (p->p.gr_recovery && KRT_CF->graceful_restart)
+    p->p.main_channel->gr_wait = 1;
+
+  proto_notify_state(&p->p, PS_UP);
+}
+
 static int
 krt_start(struct proto *P)
 {
@@ -962,39 +988,39 @@ krt_start(struct proto *P)
 
   bmap_init(&p->sync_map, p->p.pool, 1024);
   bmap_init(&p->seen_map, p->p.pool, 1024);
-  add_tail(&krt_proto_list, &p->krt_node);
 
   /* Disable exports until initial scan is done.
    * This is needed if somebody happens to restart the kernel protocol. */
   p->p.rt_notify = NULL;
 
-  if (!krt_sys_start(p))
-  {
-    rem_node(&p->krt_node);
-    return PS_START;
-  }
+  ASSERT_DIE(!p->lock);
 
-  krt_scan_timer_start(p);
+  struct object_lock *lock = olock_new(p->p.pool);
+  lock->type = OBJLOCK_RTABLE;
+  lock->inst = p->table_id;
+  lock->af   = p->af;
+  lock->target = proto_event_list(&p->p);
+  lock->event  = (event) {
+    .hook = krt_start_locked,
+    .data = p,
+  };
 
-  if (p->p.gr_recovery && KRT_CF->graceful_restart)
-    p->p.main_channel->gr_wait = 1;
+  p->lock = lock;
 
-  return PS_UP;
+  /* Try to get olock on routing table */
+  olock_acquire(p->lock);
+
+  /*
+   * If we acquire olock immediately, krt_start_locked() will be called by olock event.
+   * We cannot move to UP state until then.
+   */
+  return PS_START;
 }
 
-static int
-krt_shutdown(struct proto *P)
+static void
+krt_stop(struct krt_proto *p)
 {
-  struct krt_proto *p = (struct krt_proto *) P;
-
-  if (p->scan_timer)
-  {
-    krt_scan_timer_stop(p);
-    p->scan_timer = NULL;
-  }
-
-  if (p->p.proto_state == PS_START)
-    return PS_FLUSH;
+  struct proto *P = &p->p;
 
   /* FIXME we should flush routes even when persist during reconfiguration */
   if ((p->sync_state != KPS_INIT) && !KRT_CF->persist && (P->down_code != PDC_CMD_GR_DOWN))
@@ -1026,6 +1052,31 @@ krt_shutdown(struct proto *P)
   }
   else
     krt_cleanup(p);
+}
+
+static int
+krt_shutdown(struct proto *P)
+{
+  struct krt_proto *p = (struct krt_proto *) P;
+
+  if (p->scan_timer)
+  {
+    krt_scan_timer_stop(p);
+    p->scan_timer = NULL;
+  }
+
+  if (p->p.proto_state == PS_UP)
+    krt_stop(p);
+
+  /*
+   * This code needs to be here and not in krt_cleanup(), because cleanup is called
+   * only when transitioning from UP to FLUSH/DOWN state. However, protocol has its
+   * olock since START state, so we need to be able to clean it up even when
+   * going from START to DOWN state.
+   */
+  rfree(p->lock);
+  p->lock = NULL;
+
   return PS_FLUSH;
 }
 

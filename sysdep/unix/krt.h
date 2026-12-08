@@ -58,6 +58,7 @@ struct krt_proto {
   struct krt_state sys;		/* Sysdep state */
 
   timer *scan_timer;
+  struct object_lock *lock;	/* Object lock for kernel routing table */
   struct bmap sync_map;		/* Keeps track which exported routes were successfully written to kernel */
   struct bmap seen_map;		/* Routes seen during last periodic scan */
   node krt_node;		/* Node in krt_proto_list */

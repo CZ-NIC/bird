@@ -31,6 +31,7 @@ struct object_lock {
   uint type;		/* ... object type (OBJLOCK_xxx) */
   uint port;		/* ... port number */
   uint inst;		/* ... instance ID */
+  uint af;		/* ... address family */
   struct iface *iface;	/* ... interface */
   struct iface *vrf;	/* ... or VRF (if iface is unknown) */
   event event;		/* Enqueued when the lock succeeds */
@@ -48,6 +49,7 @@ void olock_init(void);
 #define OBJLOCK_UDP 1			/* UDP port */
 #define OBJLOCK_TCP 2			/* TCP port */
 #define OBJLOCK_IP 3			/* IP protocol */
+#define OBJLOCK_RTABLE 4		/* Routing table */
 
 #define OLOCK_STATE_FREE 0
 #define OLOCK_STATE_LOCKED 1
