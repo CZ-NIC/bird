@@ -571,7 +571,6 @@ bmp_add_table(struct bmp_proto *p, rtable *tab)
   return bt;
 }
 
-
 static void
 bmp_remove_table(struct bmp_proto *p, struct bmp_table *bt)
 {

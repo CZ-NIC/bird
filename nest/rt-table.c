@@ -1271,7 +1271,6 @@ rte_feed_obtain_copy(struct rtable_reading *tr, net *n, rte *feed, uint count)
 static bool
 export_filter(struct channel *c, rte *rt, int silent)
 {
-  struct proto *p = c->proto;
   const struct filter *filter = c->out_filter;
   struct channel_export_stats *stats = &c->export_stats;
 
@@ -1280,7 +1279,7 @@ export_filter(struct channel *c, rte *rt, int silent)
     return false;
 
   /* Check protocol's preferences */
-  int v = p->preexport ? p->preexport(c, rt) : 0;
+  int v = c->preexport ? c->preexport(c, rt) : 0;
   if (v < 0)
     {
       if (silent)
@@ -1338,7 +1337,6 @@ export_filter(struct channel *c, rte *rt, int silent)
 static void
 do_rt_notify(struct channel *c, const net_addr *net, rte *new, const rte *old)
 {
-  struct proto *p = c->proto;
   struct channel_export_stats *stats = &c->export_stats;
 
   ASSERT_DIE(old || new);
@@ -1379,7 +1377,7 @@ do_rt_notify(struct channel *c, const net_addr *net, rte *new, const rte *old)
     channel_rte_trace_out(D_ROUTES, c, old, "removed");
 
   /* Call the protocol hook */
-  p->rt_notify(p, c, net, new, old);
+  c->rt_notify(c, net, new, old);
 }
 
 /**
@@ -3137,7 +3135,7 @@ rt_examine(rtable *t, net_addr *a, struct channel *c, const struct filter *filte
 {
   rte rt = rt_net_best(t, a);
 
-  int v = c->proto->preexport ? c->proto->preexport(c, &rt) : 0;
+  int v = c->preexport ? c->preexport(c, &rt) : 0;
   if (v == RIC_PROCESS)
     v = (f_run(filter, &rt, FF_SILENT) <= F_ACCEPT);
 

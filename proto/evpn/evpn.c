@@ -403,9 +403,9 @@ evpn_receive_imet(struct evpn_proto *p, const net_addr_evpn_imet *n0, rte *new)
 }
 
 static void
-evpn_rt_notify(struct proto *P, struct channel *c0 UNUSED, const net_addr *n, rte *new, const rte *old UNUSED)
+evpn_rt_notify(struct channel *c, const net_addr *n, rte *new, const rte *old UNUSED)
 {
-  struct evpn_proto *p = (void *) P;
+  struct evpn_proto *p = (void *) c->proto;
 
   switch (n->type)
   {
@@ -1080,15 +1080,20 @@ evpn_init(struct proto_config *CF)
   struct evpn_proto *p = (void *) P;
   // struct evpn_config *cf = (void *) CF;
 
+  P->iface_sub.if_notify = evpn_if_notify;
+
   proto_configure_channel(P, &p->eth_channel, proto_cf_find_channel(CF, NET_ETH));
   proto_configure_channel(P, &p->evpn_channel, proto_cf_find_channel(CF, NET_EVPN));
   proto_configure_mpls_channel(P, CF, RTS_EVPN);
 
-  P->rt_notify = evpn_rt_notify;
-  P->iface_sub.if_notify = evpn_if_notify;
-  P->preexport = evpn_preexport;
-  P->reload_routes = evpn_reload_routes;
-  P->feed_end = evpn_feed_end;
+  struct channel *C;
+  WALK_LIST(C, P->channels)
+  {
+    C->rt_notify = evpn_rt_notify;
+    C->preexport = evpn_preexport;
+    C->reload_routes = evpn_reload_routes;
+    C->feed_end = evpn_feed_end;
+  }
 
   P->sources.class = &evpn_rte_owner_class;
 

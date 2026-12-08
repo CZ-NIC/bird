@@ -185,29 +185,6 @@ struct proto {
   struct proto_announce_state_deferred *deferred_state_announcement;
 
   /*
-   *	General protocol hooks:
-   *
-   *	   if_notify	Notify protocol about interface state changes.
-   *	   ifa_notify	Notify protocol about interface address changes.
-   *	   rt_notify	Notify protocol about routing table updates.
-   *	   neigh_notify	Notify protocol about neighbor cache events.
-   *	   preexport	Called as the first step of the route exporting process.
-   *			It can decide whether the route shall be exported:
-   *			  -1 = reject,
-   *			   0 = continue to export filter
-   *			   1 = accept immediately
-   *	   reload_routes   Request channel to reload all its routes to the core
-   *			(using rte_update()). Returns: 0=reload cannot be done,
-   *			1= reload is scheduled and will happen (asynchronously).
-   */
-
-  void (*rt_notify)(struct proto *, struct channel *, const net_addr *net, struct rte *new, const struct rte *old);
-  int (*preexport)(struct channel *, struct rte *rt);
-  void (*feed_end)(struct channel *);
-  void (*feed_begin)(struct channel *, struct rt_feeding_request *rfr);
-  int (*reload_routes)(struct channel *, struct rt_feeding_request *cir);
-
-  /*
    *	Routing entry hooks (called only for routes belonging to this protocol):
    *
    *	   rte_recalculate Called at the beginning of the best route selection
@@ -708,6 +685,28 @@ struct channel {
   struct rt_exporter *out_table;	/* Internal table for exported routes */
 
   list roa_subscriptions;		/* List of active ROA table subscriptions based on filters' roa_check() calls */
+
+  /*
+   *	General channel hooks:
+   *
+   *	   rt_notify	Notify channel about routing table updates.
+   *	   preexport	Called as the first step of the route exporting process.
+   *			It can decide whether the route shall be exported:
+   *			  -1 = reject,
+   *			   0 = continue to export filter
+   *			   1 = accept immediately
+   *	   reload_routes   Request channel to reload all its routes to the core
+   *			(using rte_update()). Returns: 0=reload cannot be done,
+   *			1= reload is scheduled and will happen (asynchronously).
+   *	   feed_begin	Notify channel about beginning of route feeding.
+   *	   feed_end	Notify channel about finish of route feeding.
+   */
+
+  void (*rt_notify)(struct channel *, const net_addr *net, struct rte *new, const struct rte *old);
+  int (*preexport)(struct channel *, struct rte *rt);
+  int (*reload_routes)(struct channel *, struct rt_feeding_request *);
+  void (*feed_begin)(struct channel *, struct rt_feeding_request *);
+  void (*feed_end)(struct channel *);
 };
 
 #define RIK_REJECTED	1			/* Routes rejected in import filter are kept */

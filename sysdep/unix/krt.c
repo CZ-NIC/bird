@@ -384,7 +384,7 @@ krt_learn_async(struct krt_proto *p, rte *e, int new)
 /* Hook defined in nest/rt-table.c ... to be refactored away later */
 rte *krt_export_net(struct channel *c, const net_addr *a, linpool *lp);
 
-static void krt_rt_notify(struct proto *P, struct channel *ch, const net_addr *net, rte *new, const rte *old);
+static void krt_rt_notify(struct channel *ch, const net_addr *net, rte *new, const rte *old);
 
 static int
 krt_same_dest(rte *k, rte *e)
@@ -490,9 +490,9 @@ done:;
 static bool
 krt_init_scan(struct krt_proto *p)
 {
-  if (!p->p.gr_recovery && !p->p.rt_notify)
+  if (!p->p.gr_recovery && !p->p.main_channel->rt_notify)
   {
-    p->p.rt_notify = krt_rt_notify;
+    p->p.main_channel->rt_notify = krt_rt_notify;
     channel_start_export(p->p.main_channel);
   }
 
@@ -758,14 +758,14 @@ krt_preexport(struct channel *C, rte *e)
 }
 
 static void
-krt_rt_notify(struct proto *P, struct channel *ch, const net_addr *net,
+krt_rt_notify(struct channel *ch, const net_addr *net,
 	      rte *new, const rte *old)
 {
-  struct krt_proto *p = (struct krt_proto *) P;
+  struct krt_proto *p = (struct krt_proto *) ch->proto;
 
 #ifdef CONFIG_SINGLE_ROUTE
   /* Got the same route as we imported. Keep it, do nothing. */
-  if (new && new->src->owner == &P->sources)
+  if (new && new->src->owner == &p->p.sources)
     return;
 #endif
 
@@ -775,7 +775,7 @@ krt_rt_notify(struct proto *P, struct channel *ch, const net_addr *net,
       bug("Routes in init state should have been rejected by preexport.");
 
     case KPS_LEARNING:
-      bug("%s: Graceful recovery in progress but received route notification.", P->name);
+      bug("%s: Graceful recovery in progress but received route notification.", p->p.name);
 
     case KPS_PRUNING:
       if (new && bmap_test(&p->seen_map, new->id))
@@ -784,7 +784,7 @@ krt_rt_notify(struct proto *P, struct channel *ch, const net_addr *net,
 	{
 	  /* Already installed and seen in the kernel dump */
 	  log(L_TRACE "%s.%s: %N already in kernel",
-	      P->name, ch->name, net);
+	      p->p.name, ch->name, net);
 	}
 	return;
       }
@@ -797,7 +797,7 @@ krt_rt_notify(struct proto *P, struct channel *ch, const net_addr *net,
       krt_replace_rte(p, net, new, old);
       if (ch->debug & D_ROUTES)
 	log(L_TRACE "%s.%s: %N %s kernel",
-	    P->name, ch->name, net, old ? "replaced in" : "added to");
+	    p->p.name, ch->name, net, old ? "replaced in" : "added to");
       break;
 
   }
@@ -929,12 +929,13 @@ krt_init(struct proto_config *CF)
 
   p->p.main_channel = proto_add_channel(&p->p, proto_cf_main_channel(CF));
 
-  p->p.preexport = krt_preexport;
+  p->p.main_channel->preexport = krt_preexport;
   /* Not setting rt_notify here to not start exports, must wait for the first scan
    * and then we can start exports manually */
+  p->p.main_channel->reload_routes = krt_reload_routes;
+  p->p.main_channel->feed_end = krt_feed_end;
+
   p->p.iface_sub.if_notify = krt_if_notify;
-  p->p.reload_routes = krt_reload_routes;
-  p->p.feed_end = krt_feed_end;
 
   p->p.sources.class = &krt_rte_owner_class;
 
@@ -964,7 +965,7 @@ krt_start(struct proto *P)
 
   /* Disable exports until initial scan is done.
    * This is needed if somebody happens to restart the kernel protocol. */
-  p->p.rt_notify = NULL;
+  p->p.main_channel->rt_notify = NULL;
 
   if (!krt_sys_start(p))
   {

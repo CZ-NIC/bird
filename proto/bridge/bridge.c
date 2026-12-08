@@ -389,9 +389,9 @@ kbr_scan(timer *t)
 }
 
 static void
-kbr_rt_notify(struct proto *P, struct channel *c UNUSED, const net_addr *n, rte *new, const rte *old)
+kbr_rt_notify(struct channel *c UNUSED, const net_addr *n, rte *new, const rte *old)
 {
-  struct kbr_proto *p = (void *) P;
+  struct kbr_proto *p = (void *) c->proto;
 
   /* Before first scan we do not touch the routes */
   if (!p->synced)
@@ -478,13 +478,13 @@ kbr_flush_routes(struct kbr_proto *p)
 	  if (f->block[i].flags & REF_OBSOLETE)
 	    break;
 	  else if (rte_is_valid(&f->block[i]) && bmap_test(&c->export_accepted_map, f->block[i].id))
-	    kbr_rt_notify(&p->p, c, f->ni->addr, NULL, &f->block[i]);
+	    kbr_rt_notify(c, f->ni->addr, NULL, &f->block[i]);
       }
       else
       {
 	/* For regular routes, handle only the best route */
 	if (f->count_routes && rte_is_valid(&f->block[0]) && bmap_test(&c->export_accepted_map, f->block[0].id))
-	  kbr_rt_notify(&p->p, c, f->ni->addr, NULL, &f->block[0]);
+	  kbr_rt_notify(c, f->ni->addr, NULL, &f->block[0]);
       }
 
   rt_feeder_unsubscribe(&fx);
@@ -846,11 +846,11 @@ kbr_init(struct proto_config *CF)
 
   P->main_channel = proto_add_channel(P, proto_cf_main_channel(CF));
 
-  P->rt_notify = kbr_rt_notify;
+  P->main_channel->rt_notify = kbr_rt_notify;
   P->iface_sub.if_notify = kbr_if_notify;
-  P->preexport = kbr_preexport;
-  P->reload_routes = kbr_reload_routes;
-  P->feed_end = kbr_feed_end;
+  P->main_channel->preexport = kbr_preexport;
+  P->main_channel->reload_routes = kbr_reload_routes;
+  P->main_channel->feed_end = kbr_feed_end;
   P->sources.class = &kbr_rte_owner_class;
 
   return P;

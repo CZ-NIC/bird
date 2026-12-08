@@ -550,7 +550,7 @@ static_init(struct proto_config *CF)
   proto_configure_mpls_channel(P, CF, RTS_STATIC);
 
   P->iface_sub.neigh_notify = static_neigh_notify;
-  P->reload_routes = static_reload_routes;
+  P->main_channel->reload_routes = static_reload_routes;
   P->sources.class = &static_rte_owner_class;
 
   if (cf->igp_table_ip4)

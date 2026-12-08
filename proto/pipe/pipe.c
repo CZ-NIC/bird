@@ -44,9 +44,9 @@
 #include "pipe.h"
 
 static void
-pipe_rt_notify(struct proto *P, struct channel *src_ch, const net_addr *n, rte *new, const rte *old)
+pipe_rt_notify(struct channel *src_ch, const net_addr *n, rte *new, const rte *old)
 {
-  struct pipe_proto *p = (void *) P;
+  struct pipe_proto *p = (void *) src_ch->proto;
   struct channel *dst = (src_ch == p->pri) ? p->sec : p->pri;
 
   if (!new && !old)
@@ -175,13 +175,17 @@ pipe_init(struct proto_config *CF)
   struct pipe_proto *p = (void *) P;
   struct pipe_config *cf = (void *) CF;
 
-  P->rt_notify = pipe_rt_notify;
-  P->preexport = pipe_preexport;
-  P->reload_routes = pipe_reload_routes;
+  pipe_configure_channels(p, cf);
 
   p->rl_gen = (struct tbf) TBF_DEFAULT_LOG_LIMITS;
 
-  pipe_configure_channels(p, cf);
+  struct channel *C;
+  WALK_LIST(C, P->channels)
+  {
+    C->rt_notify = pipe_rt_notify;
+    C->preexport = pipe_preexport;
+    C->reload_routes = pipe_reload_routes;
+  }
 
   return P;
 }

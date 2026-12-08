@@ -2470,9 +2470,10 @@ babel_entry_invalidate(struct babel_entry *e)
  * so store it into our data structures.
  */
 static void
-babel_rt_notify(struct proto *P, struct channel *c UNUSED, const net_addr *net,
+babel_rt_notify(struct channel *c, const net_addr *net,
 		struct rte *new, const struct rte *old UNUSED)
 {
+  struct proto *P = c->proto;
   struct babel_proto *p = (void *) P;
   struct babel_entry *e;
 
@@ -2585,8 +2586,14 @@ babel_init(struct proto_config *CF)
   proto_configure_channel(P, &p->ip6_channel, cf->ip6_channel);
 
   P->iface_sub.if_notify = babel_if_notify;
-  P->rt_notify = babel_rt_notify;
-  P->preexport = babel_preexport;
+
+  struct channel *C;
+  WALK_LIST(C, P->channels)
+  {
+    C->rt_notify = babel_rt_notify;
+    C->preexport = babel_preexport;
+  }
+
 
   P->sources.class = &babel_rte_owner_class;
 

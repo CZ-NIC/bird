@@ -811,7 +811,7 @@ int bgp_rte_mergable(const rte *pri, const rte *sec);
 int bgp_rte_recalculate(struct rtable_private *table, net *net, struct rte_storage *new, struct rte_storage *old, struct rte_storage *old_best);
 void bgp_rte_modify_stale(void *bgp_channel);
 u32 bgp_rte_igp_metric(const rte *);
-void bgp_rt_notify(struct proto *P, struct channel *C, const net_addr *n, rte *new, const rte *old);
+void bgp_rt_notify(struct channel *C, const net_addr *n, rte *new, const rte *old);
 int bgp_preexport(struct channel *, struct rte *);
 void bgp_get_route_info(const rte *, byte *);
 

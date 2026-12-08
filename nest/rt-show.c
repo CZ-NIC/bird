@@ -170,8 +170,7 @@ rt_show_net(struct rt_show_data *d, const struct rt_export_feed *feed)
 	}
       else if (d->export_mode)
 	{
-	  struct proto *ep = ec->proto;
-	  int ic = ep->preexport ? ep->preexport(ec, e) : 0;
+	  int ic = ec->preexport ? ec->preexport(ec, e) : 0;
 
 	  if (ec->ra_mode == RA_OPTIMAL || ec->ra_mode == RA_MERGED)
 	    pass = 1;

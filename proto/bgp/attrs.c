@@ -3027,10 +3027,10 @@ bgp_update_attrs(struct bgp_proto *p, struct bgp_channel *c, rte *e, ea_list *at
   return bgp_export_attrs(&s, attrs);
 }
 
-void NONNULL(3)
-bgp_rt_notify(struct proto *P, struct channel *C, const net_addr *n, rte *new, const rte *old)
+void NONNULL(2)
+bgp_rt_notify(struct channel *C, const net_addr *n, rte *new, const rte *old)
 {
-  struct bgp_proto *p = (void *) P;
+  struct bgp_proto *p = (void *) C->proto;
   struct bgp_channel *bc = (void *) C;
   struct bgp_bucket *buck;
   struct rte_src *path;
@@ -3069,9 +3069,9 @@ bgp_rt_notify(struct proto *P, struct channel *C, const net_addr *n, rte *new, c
 
   if ((p->cf->tx_size_warning > 0) )
   {
-    struct resmem mem = rmemsize(P->pool);
+    struct resmem mem = rmemsize(p->p.pool);
     if (mem.effective + mem.overhead >= p->cf->tx_size_warning)
-      log_rl(&p->tbf_mem, L_WARN "%s: Used %lu memory", P->name, mem.effective + mem.overhead);
+      log_rl(&p->tbf_mem, L_WARN "%s: Used %lu memory", p->p.name, mem.effective + mem.overhead);
   }
 }
 

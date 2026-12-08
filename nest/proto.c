@@ -83,7 +83,7 @@ static inline bool channel_reload(struct channel *c, struct rt_feeding_request *
     return true;
   }
   else
-    return c->proto->reload_routes(c, rfr);
+    return c->reload_routes(c, rfr);
 }
 
 static inline void channel_reload_roa(struct channel *c, struct rt_feeding_request *rfr)
@@ -104,7 +104,7 @@ static inline void channel_refeed(struct channel *c, struct rt_feeding_request *
     return;
   }
 
-  CALL(c->proto->feed_begin, c, rfr);
+  CALL(c->feed_begin, c, rfr);
   rt_export_refeed(&c->out_req, rfr);
 
   if (c->alt_export)
@@ -124,7 +124,7 @@ static inline enum channel_reloadable channel_reloadable(struct channel *c)
     return CHANNEL_RELOADABLE_LOCALLY;
 
   /* The protocol should indicate how the reload actually works */
-  if (c->proto->reload_routes)
+  if (c->reload_routes)
     return c->reloadable;
 
   /* No reload possible */
@@ -160,7 +160,7 @@ channel_feed_end(struct channel *c)
     channel_request_full_refeed(c);
   }
   else
-    CALL(c->proto->feed_end, c);
+    CALL(c->feed_end, c);
 }
 
 static void
@@ -837,7 +837,7 @@ channel_enable_export(struct channel *c)
   c->export_wait = 0;
 
   /* Resume postponed export of routes */
-  if ((c->channel_state == CS_UP) && !c->gr_wait && c->proto->rt_notify)
+  if ((c->channel_state == CS_UP) && !c->gr_wait && c->rt_notify)
     channel_start_export(c);
 }
 
@@ -1229,7 +1229,7 @@ channel_set_state(struct channel *c, uint state)
     if (cs == CS_DOWN)
       channel_do_start(c);
 
-    if (!c->gr_wait && !c->export_wait && c->proto->rt_notify)
+    if (!c->gr_wait && !c->export_wait && c->rt_notify)
       channel_start_export(c);
 
     channel_do_up(c);
@@ -2338,7 +2338,7 @@ graceful_recovery_done(struct callback *_ UNUSED)
 	ASSERT_DIE(!OBSREF_GET(c->gr_lock));
 
 	/* Resume postponed export of routes */
-	if ((c->channel_state == CS_UP) && c->gr_wait && !c->export_wait && p->rt_notify)
+	if ((c->channel_state == CS_UP) && c->gr_wait && !c->export_wait && c->rt_notify)
 	  channel_start_export(c);
 
 	/* Cleanup */

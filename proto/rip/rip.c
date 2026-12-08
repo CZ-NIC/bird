@@ -347,13 +347,13 @@ rip_withdraw_entry(struct rip_proto *p, struct rip_entry *en)
  * it into our data structures.
  */
 static void
-rip_rt_notify(struct proto *P, struct channel *ch UNUSED, const net_addr *net, struct rte *new,
+rip_rt_notify(struct channel *ch, const net_addr *net, struct rte *new,
 	      const struct rte *old UNUSED)
 {
   if (SHUTTING_DOWN)
     return;
 
-  struct rip_proto *p = (struct rip_proto *) P;
+  struct rip_proto *p = (struct rip_proto *) ch->proto;
   struct rip_entry *en;
   int old_metric;
 
@@ -394,7 +394,7 @@ rip_rt_notify(struct proto *P, struct channel *ch UNUSED, const net_addr *net, s
     en->valid = RIP_ENTRY_VALID;
     en->metric = rt_metric;
     en->tag = rt_tag;
-    en->from = (new->src->owner == &P->sources) ? rt_from : NULL;
+    en->from = (new->src->owner == &p->p.sources) ? rt_from : NULL;
 
     eattr *nhea = ea_find(new->attrs, &ea_gen_nexthop);
     if (nhea)
@@ -1170,9 +1170,9 @@ rip_init(struct proto_config *CF)
   P->main_channel = proto_add_channel(P, proto_cf_main_channel(CF));
 
   P->iface_sub.if_notify = rip_if_notify;
-  P->rt_notify = rip_rt_notify;
+  P->main_channel->rt_notify = rip_rt_notify;
   P->iface_sub.neigh_notify = rip_neigh_notify;
-  P->reload_routes = rip_reload_routes;
+  P->main_channel->reload_routes = rip_reload_routes;
   P->sources.class = &rip_rte_owner_class;
 
   return P;

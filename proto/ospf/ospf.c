@@ -363,13 +363,16 @@ ospf_init(struct proto_config *CF)
 
   P->main_channel = proto_add_channel(P, proto_cf_main_channel(CF));
 
-  P->rt_notify = ospf_rt_notify;
   P->iface_sub.if_notify = ospf_if_notify;
   P->iface_sub.ifa_notify = cf->ospf2 ? ospf_ifa_notify2 : ospf_ifa_notify3;
-  P->preexport = ospf_preexport;
-  P->reload_routes = ospf_reload_routes;
 
   P->sources.class = &ospf_rte_owner_class;
+
+  P->main_channel->preexport = ospf_preexport;
+  P->main_channel->rt_notify = ospf_rt_notify;
+  P->main_channel->reload_routes = ospf_reload_routes;
+//  P->main_channel->feed_begin = ospf_feed_begin;
+//  P->main_channel->feed_end = ospf_feed_end;
 
   return P;
 }
