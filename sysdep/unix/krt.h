@@ -46,6 +46,7 @@ struct krt_config {
   struct proto_config c;
   struct krt_params sys;	/* Sysdep params */
   btime scan_time;		/* How often we re-scan routes */
+  u32 table_id;			/* Kernel table ID we sync with */
   int persist;			/* Keep routes when we exit */
   int learn;			/* Learn routes from other sources */
   int graceful_restart;		/* Regard graceful restart recovery */
@@ -60,6 +61,7 @@ struct krt_proto {
   struct bmap sync_map;		/* Keeps track which exported routes were successfully written to kernel */
   struct bmap seen_map;		/* Routes seen during last periodic scan */
   node krt_node;		/* Node in krt_proto_list */
+  u32 table_id;			/* Kernel table ID we sync with */
   byte af;			/* Kernel address family (AF_*) */
   PACKED enum krt_prune_state {
     KPS_INIT,

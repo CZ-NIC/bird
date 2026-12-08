@@ -26,8 +26,7 @@ CF_GRAMMAR
 kern_proto: kern_proto kern_sys_item ';' ;
 
 kern_sys_item:
-   KERNEL TABLE expr { THIS_KRT->sys.table_id = $3; }
- | METRIC expr { THIS_KRT->sys.metric = $2; }
+   METRIC expr { THIS_KRT->sys.metric = $2; }
  | NETLINK RX BUFFER expr { THIS_KRT->sys.netlink_rx_buffer = $4; }
  ;
 

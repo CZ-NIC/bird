@@ -35,7 +35,6 @@ extern uint krt_max_tables;
 extern const uint krt_max_metric;
 
 struct krt_params {
-  int table_id;				/* Kernel table ID we sync with */
   u32 metric;				/* Kernel metric used for all routes */
 };
 

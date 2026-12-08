@@ -1616,15 +1616,9 @@ kif_do_scan(struct kif_proto *p UNUSED)
  *	Routes
  */
 
-static inline u32
-krt_table_id(struct krt_proto *p)
-{
-  return KRT_CF->sys.table_id;
-}
-
 static HASH(struct krt_proto) nl_table_map;
 
-#define RTH_KEY(p)		p->af, krt_table_id(p)
+#define RTH_KEY(p)		p->af, p->table_id
 #define RTH_NEXT(p)		p->sys.hash_next
 #define RTH_EQ(a1,i1,a2,i2)	a1 == a2 && i1 == i2
 #define RTH_FN(a,i)		a ^ u32_hash(i)
@@ -1734,10 +1728,10 @@ nl_send_route(struct krt_proto *p, const rte *e, int op)
    * 3) not setting RTA_PRIORITY is equivalent to setting 0, which is wildcard
    */
 
-  if (krt_table_id(p) < 256)
-    r->r.rtm_table = krt_table_id(p);
+  if (p->table_id < 256)
+    r->r.rtm_table = p->table_id;
   else
-    nl_add_attr_u32(&r->h, rsize, RTA_TABLE, krt_table_id(p));
+    nl_add_attr_u32(&r->h, rsize, RTA_TABLE, p->table_id);
 
   if (p->af == AF_MPLS)
     priority = 0;
@@ -2210,7 +2204,7 @@ krt_do_scan(struct krt_proto *p)
 
   /* Table-specific scan or shared scan */
   if (p)
-    nl_request_dump_route(p->af, krt_table_id(p));
+    nl_request_dump_route(p->af, p->table_id);
   else
     nl_request_dump_route(AF_UNSPEC, 0);
 
@@ -2878,12 +2872,12 @@ krt_sys_io_init(void)
 int
 krt_sys_start(struct krt_proto *p)
 {
-  struct krt_proto *old = HASH_FIND(nl_table_map, RTH, p->af, krt_table_id(p));
+  struct krt_proto *old = HASH_FIND(nl_table_map, RTH, p->af, p->table_id);
 
   if (old)
     {
       log(L_ERR "%s: Kernel table %u already registered by %s",
-	  p->p.name, krt_table_id(p), old->p.name);
+	  p->p.name, p->table_id, old->p.name);
       return 0;
     }
 
@@ -2909,20 +2903,20 @@ krt_sys_reconfigure(struct krt_proto *p UNUSED, struct krt_config *n, struct krt
 {
   nl_update_async_bufsize();
 
-  return (n->sys.table_id == o->sys.table_id) && (n->sys.metric == o->sys.metric);
+  return (n->table_id == o->table_id) && (n->sys.metric == o->sys.metric);
 }
 
 void
 krt_sys_init_config(struct krt_config *cf)
 {
-  cf->sys.table_id = RT_TABLE_MAIN;
+  cf->table_id = RT_TABLE_MAIN;
   cf->sys.metric = 32;
 }
 
 void
 krt_sys_copy_config(struct krt_config *d, struct krt_config *s)
 {
-  d->sys.table_id = s->sys.table_id;
+  d->table_id = s->table_id;
   d->sys.metric = s->sys.metric;
 }
 

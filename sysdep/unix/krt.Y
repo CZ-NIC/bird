@@ -69,6 +69,7 @@ kern_channel:
 kern_item:
    proto_item
  | kern_channel { this_proto->net_type = $1->net_type; }
+ | KERNEL TABLE expr { THIS_KRT->table_id = $3; }
  | PERSIST bool { THIS_KRT->persist = $2; }
  | SCAN TIME expr {
       /* Scan time of 0 means scan on startup only */

@@ -925,7 +925,7 @@ static struct proto *
 krt_init(struct proto_config *CF)
 {
   struct krt_proto *p = proto_new(CF);
-  // struct krt_config *cf = (void *) CF;
+  struct krt_config *cf = (struct krt_config *) CF;
 
   p->p.main_channel = proto_add_channel(&p->p, proto_cf_main_channel(CF));
 
@@ -937,6 +937,8 @@ krt_init(struct proto_config *CF)
   p->p.export_fed = krt_export_fed;
 
   p->p.sources.class = &krt_rte_owner_class;
+
+  p->table_id = cf->table_id;
 
   krt_sys_init(p);
   return &p->p;
