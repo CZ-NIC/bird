@@ -1294,6 +1294,7 @@ bgp_conn_enter_established_state(struct bgp_conn *conn)
 
     c->feed_state = BFS_NONE;
     c->load_state = BFS_NONE;
+    c->postponed_reload = false;
 
     /* Channels where peer may do GR */
     uint gr_ready = active && local->gr_aware && rem->gr_able;
@@ -1597,6 +1598,9 @@ bgp_refresh_begin(struct bgp_channel *c)
   if (c->load_state == BFS_LOADING)
   { log(L_WARN "%s: BEGIN-OF-RR received before END-OF-RIB, ignoring", p->p.name); return; }
 
+  /* Route refresh overrides route reload from import table */
+  rt_reload_channel_abort(&c->c);
+
   c->load_state = BFS_REFRESHING;
   rt_refresh_begin(c->c.table, &c->c);
 
@@ -1626,6 +1630,14 @@ bgp_refresh_end(struct bgp_channel *c)
 
   if (c->c.in_table)
     rt_prune_sync(c->c.in_table, 0);
+
+  if (c->postponed_reload)
+  {
+    BGP_TRACE(D_EVENTS, "Reload resumed (route refresh completed)");
+
+    channel_schedule_reload(&c->c);
+    c->postponed_reload = false;
+  }
 }
 
 
@@ -2280,7 +2292,18 @@ bgp_reload_routes(struct channel *C)
   ASSERT(p->conn && (p->route_refresh || c->c.in_table));
 
   if (c->c.in_table)
+  {
+    /* Route reload from import table cannot overlap with route refresh */
+    if (c->load_state == BFS_REFRESHING)
+    {
+      BGP_TRACE(D_EVENTS, "Reload postponed (route refresh in progress)");
+
+      c->postponed_reload = true;
+      return;
+    }
+
     channel_schedule_reload(C);
+  }
   else
     bgp_schedule_packet(p->conn, c, PKT_ROUTE_REFRESH);
 }
