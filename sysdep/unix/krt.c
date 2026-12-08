@@ -839,7 +839,7 @@ krt_reload_routes(struct channel *C, struct rt_feeding_request *rfr)
 static void krt_cleanup(struct krt_proto *p);
 
 static void
-krt_export_fed(struct channel *C)
+krt_feed_end(struct channel *C)
 {
   struct krt_proto *p = (void *) C->proto;
 
@@ -934,7 +934,7 @@ krt_init(struct proto_config *CF)
    * and then we can start exports manually */
   p->p.iface_sub.if_notify = krt_if_notify;
   p->p.reload_routes = krt_reload_routes;
-  p->p.export_fed = krt_export_fed;
+  p->p.feed_end = krt_feed_end;
 
   p->p.sources.class = &krt_rte_owner_class;
 

@@ -104,7 +104,7 @@ static inline void channel_refeed(struct channel *c, struct rt_feeding_request *
     return;
   }
 
-  CALL(c->proto->refeed_begin, c, rfr);
+  CALL(c->proto->feed_begin, c, rfr);
   rt_export_refeed(&c->out_req, rfr);
 
   if (c->alt_export)
@@ -145,7 +145,7 @@ channel_import_log_state_change(struct rt_import_request *req, u8 state)
 }
 
 static void
-channel_export_fed(struct channel *c)
+channel_feed_end(struct channel *c)
 {
   if (c->alt_export && !c->one_refeed_seen)
   {
@@ -160,21 +160,21 @@ channel_export_fed(struct channel *c)
     channel_request_full_refeed(c);
   }
   else
-    CALL(c->proto->export_fed, c);
+    CALL(c->proto->feed_end, c);
 }
 
 static void
-channel_export_fed_out(struct rt_export_request *req)
+channel_feed_end_out(struct rt_export_request *req)
 {
   SKIP_BACK_DECLARE(struct channel, c, out_req, req);
-  channel_export_fed(c);
+  channel_feed_end(c);
 }
 
 static void
-channel_export_fed_alt(struct rt_export_request *req)
+channel_feed_end_alt(struct rt_export_request *req)
 {
   SKIP_BACK_DECLARE(struct channel, c, alt_req, req);
-  channel_export_fed(c);
+  channel_feed_end(c);
 }
 
 void
@@ -909,7 +909,7 @@ channel_start_export(struct channel *c)
     },
     .trace_routes = c->debug | c->proto->debug,
     .dump = channel_dump_export_req,
-    .fed = channel_export_fed_out,
+    .fed = channel_feed_end_out,
   };
 
   c->out_event = (event) {
@@ -961,7 +961,7 @@ channel_start_export(struct channel *c)
       },
       .trace_routes = c->debug | c->proto->debug,
       .dump = channel_dump_alt_req,
-      .fed = channel_export_fed_alt,
+      .fed = channel_feed_end_alt,
     };
 
     c->alt_event = (event) {

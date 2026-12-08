@@ -2821,7 +2821,7 @@ bgp_reload_routes(struct channel *C, struct rt_feeding_request *rfr)
 }
 
 static void
-bgp_refeed_begin(struct channel *C, struct rt_feeding_request *rfr)
+bgp_feed_begin(struct channel *C, struct rt_feeding_request *rfr)
 {
   struct bgp_channel *c = SKIP_BACK(struct bgp_channel, c, C);
   struct bgp_proto *p = SKIP_BACK(struct bgp_proto, p, C->proto);
@@ -2839,7 +2839,7 @@ bgp_refeed_begin(struct channel *C, struct rt_feeding_request *rfr)
 }
 
 static void
-bgp_export_fed(struct channel *C)
+bgp_feed_end(struct channel *C)
 {
   SKIP_BACK_DECLARE(struct bgp_proto, p, p, C->proto);
   if (C == p->p.mpls_channel)
@@ -3129,8 +3129,8 @@ bgp_init(struct proto_config *CF)
   P->rt_notify = bgp_rt_notify;
   P->preexport = bgp_preexport;
   P->iface_sub.neigh_notify = bgp_neigh_notify;
-  P->refeed_begin = bgp_refeed_begin;
-  P->export_fed = bgp_export_fed;
+  P->feed_begin = bgp_feed_begin;
+  P->feed_end = bgp_feed_end;
   P->reload_routes = bgp_reload_routes;
 
   P->sources.class = &bgp_rte_owner_class;

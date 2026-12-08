@@ -850,7 +850,7 @@ kbr_init(struct proto_config *CF)
   P->iface_sub.if_notify = kbr_if_notify;
   P->preexport = kbr_preexport;
   P->reload_routes = kbr_reload_routes;
-  P->export_fed = kbr_feed_end;
+  P->feed_end = kbr_feed_end;
   P->sources.class = &kbr_rte_owner_class;
 
   return P;

@@ -1088,7 +1088,7 @@ evpn_init(struct proto_config *CF)
   P->iface_sub.if_notify = evpn_if_notify;
   P->preexport = evpn_preexport;
   P->reload_routes = evpn_reload_routes;
-  P->export_fed = evpn_feed_end;
+  P->feed_end = evpn_feed_end;
 
   P->sources.class = &evpn_rte_owner_class;
 
