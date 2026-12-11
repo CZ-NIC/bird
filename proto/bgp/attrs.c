@@ -3419,6 +3419,9 @@ bgp_rte_recalculate(struct rtable_private *table, net *net,
 
   /* The default case - find a new best-in-group route */
   struct rte_storage *r = new_stored; /* new may not be in the list */
+  ASSERT_DIE(!r || !(r->rte.flags & REF_OBSOLETE));
+
+  /* Assert that we are indeed spinlocked */
   struct rte_storage *spinlocked = atomic_load_explicit(&net->routes, memory_order_acquire);
   ASSERT_DIE(spinlocked->rte.flags & REF_OBSOLETE);
   ASSERT_DIE(!spinlocked->rte.src);
@@ -3431,7 +3434,9 @@ bgp_rte_recalculate(struct rtable_private *table, net *net,
     else if (use_deterministic_med(s) && same_group(&s->rte, lpref, lasn))
     {
       s->pflags |= BGP_REF_SUPPRESSED;
-      if (!r || bgp_rte_better(&s->rte, &r->rte))
+
+      /* Obsolete route may never be the best in group */
+      if (!(s->rte.flags & REF_OBSOLETE) && (!r || bgp_rte_better(&s->rte, &r->rte)))
 	r = s;
     }
 
