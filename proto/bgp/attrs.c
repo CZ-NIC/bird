@@ -411,7 +411,15 @@ bgp_total_aigp_metric_(const rte *e, u64 *metric, const struct adata **ad)
     return 0;
 
   u64 aigp = get_u64(b + 3);
-  u64 step = ea_get_int(e->attrs, &ea_gen_local_metric, IGP_METRIC_UNKNOWN);
+
+  /*
+   * If the route is recursive and resolvable, local_metric is set.
+   * Otherwise the route has a link-local nexthop which should get
+   * its non-zero metric setting configurable but until then we use
+   * just zero. In BIRD 2, we are accessing the igp_metric field
+   * of RTA here, which is zero in such case by convenient accident.
+   */
+  u64 step = ea_get_int(e->attrs, &ea_gen_local_metric, 0);
 
   if (!rte_resolvable(e) || (step >= IGP_METRIC_UNKNOWN))
     step = BGP_AIGP_MAX;
