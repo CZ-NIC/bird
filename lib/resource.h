@@ -156,6 +156,7 @@ void sl_delete(slab *);
 /* Multithreaded Slabs */
 
 typedef struct mslab mslab;
+typedef struct mtslab mtslab;
 
 mslab *msl_new(pool *p, struct event_list *cleanup_ev_list, uint size);
 void *msl_alloc(mslab *);

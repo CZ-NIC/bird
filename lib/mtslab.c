@@ -19,7 +19,6 @@
  * 
  *  Head of page containing the data (datapage)
  *  - num_full - number of allocated items.
- *    lower part is count of allocated chunks of data.
  *  - index in metapage
  *  - pointer to metapage
  *  - last_abandoned flag - double flag guarding races between allocating thread and freeing thread.
@@ -136,7 +135,7 @@
  * from abandoned page, unsets full_or_owned.
  *  - That is what is last_abandoned for. Each time freeing thread frees an item, it sets last. Allocating thread unsets
  *    last each time it allocates.
- *    Leaving a full head is done by setting bit abandoned. Allocating thread compare exchanxe the whole last_leaved
+ *    Leaving a full head is done by setting bit abandoned. Allocating thread compare exchanxe the whole last_abandoned
  *    flag from 0x00 to 0x01. This way we make sure bit last was not set since full head was detected, and if
  *    this bit was not detected, it means freeing threads did not manage to remove everithing (or remove anything
  *    if allocating thread first unset bit abandoned and then increased the num_full). That is why allocating
@@ -201,8 +200,7 @@
  *        - atomic exchange old root -> new root
  *          - if not success, free new page, decrease active_threads on old root, start from 1)
  *        - set old root pointer to mother to new page. (If a thread has freed the last item from root,
- *          the result might be empty old root page. Since this is possible only for index 0 on each level and
- *          the heads remain safely in the tree, it is not considered as problem.)
+ *          it waits for us to decrease active_threads.)
  *        - decrease active_threads in old root.
  *        - continue to V)
  *        If it is not:
@@ -221,6 +219,7 @@
  *        i) leave critical section
  *        ii) increase heads_count
  *        iii) if old heads_count > maximum number of heads
+ *          (if a thread wants to delete this head, it increases the heads_count by maximum)
  *          - heads_count--, if heads_count == 0 now, go back to ii)
  *          - active_threads--, start from 1) (race occured)
  *        iv) allocate new head, init it, level = current page level - 1
@@ -265,28 +264,675 @@
  * 0) We keep active_threads in mother meta page (level 0) and need to decrease its heads_count
  * 1) decrease heads_count
  * 2) if heads_count > 0 now, we just decrease active_threads and leave. (Once we decrease the active_threads,
- *      we can not touch the head again.)
- * 3) set full_or_owned for current metapage.
- *    - if full_or_owned was already set, it means someone is already trying to delete the head. This might happen,
- *        if a quick allocating thread managed to allocate and fullfill a data head under us, and second freeing thread
- *        managed to empty and delete it. In this case, our current head could never be freed, because we keep active_threads.
- *        -> decrease active_threads and leave.
- * 4) rcu_sync
- *    - no allocating thread can come now.
- * 5) wait until we are the only ones keeping active_threads.
- * 6) if heads_count > 0 - we lost the race with alloc
- *    - unset full_or_owned
- *    - check heads_count is still > 0. If it is 0, repeat from 2)
- *      If it is greater, just decrease active_threads and leave.
- * 7) set exist to 0, free the page, increase parent active_threads (we are those who keep num_full of
+ *      we can not touch the head again.)  
+ * 3) increase heads_count by maximum of heads. If it was > 0, decrease by maximum - 1 and start from 1) again.
+ *    -> child pages can not be added, and child pages are not here
+ * 4) set full_or_owned for current metapage.
+ *    - if we get here, it means we increased heads_cout from 0 to maximum of heads. Only one thread can do that,
+ *      this must pass
+ * 5) rcu_sync
+ * 6) wait until we are the only ones keeping active_threads.
+ * 7) no one can touch this head, assert heads_count is the maximum we have set.
+ * 8) set exist to 0, free the page, increase parent active_threads (we are those who keep num_full of
  *    the parent up, touching active_threads is ok even when the child is already gone.)
- * 
  *
  * 
  * Deleting a thread
  * 0) We keep full_or_own of a page and want to get rid of it
- * 1) if num_full > 0, try to exchange last_abandoned 0x00 -> 0x01. If success, leave.
- *    (This step is necessary only if the data head is full.)
- * 2) increase num_full (because we both do not lose access to the page and can reuse freeing mechanism we already have.)
+ * 1) increase num_full (because we both do not lose access to the page and can reuse freeing mechanism we already have.)
+ * 2) set last_abandoned to 0x01 (we are abandoning the head)
  * 3) Continue from 2) in Free an item
- */ 
+ */
+
+
+
+#include <stdlib.h>
+#include <stdint.h>
+
+#include "nest/bird.h"
+#include "lib/resource.h"
+#include "lib/io-loop.h"
+
+
+struct data_head
+{
+  struct mtslab* mtslab;
+  struct meta_head* parent;
+  u16 index; /* index in parent */
+  _Atomic u16 num_full;
+  _Atomic byte last_abandoned; /* double flag guarding races between allocating thread and freeing thread. */
+  _Atomic u32 used_bits[0]; /* bit set for each page, which is owned by a thread or is full of data.
+                                 * At level 0, you are NOT ALLOWED TO EVEN TOUCH ITS POINTER unless it 
+                                 * is yours OR you have to free data from it. */
+};
+
+struct meta_head
+{
+  struct mtslab* mtslab;
+  struct meta_head *parent;
+  _Atomic u32 active_threads; /* u16 should be enough, but let's keep it safe for now */
+  u16 index;
+  u16 level; /* 0 if children are datapages, root has the greatest number */
+  _Atomic u16 full_heads; /* used to determine if we can still allocate its heads */
+  _Atomic u16 heads_count; /* used to determine if we can free this head */
+   u32 **_Atomic exists; /* Bit set for each page which is fully set and working. */
+  _Atomic u32 full_or_owned[0]; /* bit set for each item, which is owned by a thread or is full of data.
+                                 * At level 0, you are NOT ALLOWED TO EVEN TOUCH ITS POINTER unless it 
+                                 * is yours OR you have to free data from it. */
+};
+
+typedef struct mtsl_per_thread_info {
+  // TODO: once the slab will work in its basic form, these are next steps
+
+  //u16 used_bits_index;			/* Current allocator index into used_bits_local */
+  //u16 still_free;			/* Count of certainly free chunks of memory */
+  struct data_head * _Atomic head;	/* Head from which the thread is allocating right now. */
+  //_Atomic s64 allocated_heads;		/* Statistics of heads allocated in this thread */
+  //_Atomic s64 allocated_objs;		/* Statistics of blocks allocated in this thread */
+  //_Atomic s64 freed_objs;		/* Statistics of blocks freed in this thread */
+  //u32 used_bits_local[0];		/* Allocated block count. Zero bits mean available memory,
+	//				   one bits are memory which we have recently allocated
+	//				   but may be already freed inbetween. */
+} mtsl_pti;
+
+struct mtslab
+{
+  resource r;
+  uint data_size;			/* Block size requested when calling msl_new() */
+  uint obj_size;			/* Actual block size allocated */
+  uint data_head_size;			/* Total page head size */
+  uint meta_head_size;			/* Total page head size */
+  uint data_bitfield_len;		/* Actual size of |msl_head->used_bits| */
+  uint meta_bitfield_len;		/* Actual size of |msl_head->used_bits| */
+  uint objs_per_data_head;			/* How many objects fit into one mslab page */
+  uint pages_per_meta_head;			/* How many objects fit into one mslab page */
+  struct meta_head *_Atomic root;
+  struct bird_thread_end_callback thread_end;	/* Callback for thread end */
+  mtsl_pti * _Atomic *thread_head_info;	/* Per-thread info indexed by thread ID */
+};
+
+static struct resclass mtsl_class = {
+  .name = "mtslab",
+  .size = sizeof(struct mtslab),
+  //.free = mtslab_free,
+  //.dump = mtslab_dump,
+  //.memsize = mtslab_memsize,
+};
+
+static struct meta_head *mtsl_allocate_meta_page(mtslab *s, uint level, u16 full_heads, u16 heads);
+static void mtsl_thread_end(struct bird_thread_end_callback *btec);
+static void mtsl_free_meta_page(struct meta_head *h);
+
+mtslab *
+mtsl_new(pool *p, uint size)
+{
+  mtslab *s = ralloc(p, &mtsl_class);
+  s->data_size = size;
+  s->obj_size = BIRD_ALIGN(size, CPU_STRUCT_ALIGN);
+  s->objs_per_data_head = sl_obj_count(page_size, sizeof(struct data_head), s->obj_size, 1);
+  if (!s->objs_per_data_head)
+    bug("mtslab: object too large");
+  s->pages_per_meta_head = sl_obj_count(page_size, sizeof(struct data_head), sizeof(void *), 1);
+  s->data_bitfield_len = (s->objs_per_data_head + 31) / 32;
+  s->meta_bitfield_len = (s->pages_per_meta_head + 31) / 32;
+  s->data_head_size = BIRD_ALIGN(sizeof (struct data_head) + sizeof(u32) * s->data_bitfield_len, CPU_STRUCT_ALIGN);
+  s->meta_head_size = BIRD_ALIGN(sizeof (struct data_head) + sizeof(u32) * s->meta_bitfield_len, CPU_STRUCT_ALIGN);
+
+
+  /* We need a block holding the thread-local info pointers.
+   * We are lazy and we simply expect that these pointers will always fit
+   * into one memory page. All in all, nobody is ever gonna need more than 512
+   * threads (and 640 kB of memory, as the legend says). */
+  ASSERT_DIE(MAX_THREADS * sizeof (struct mtsl_per_thread_info) <= (unsigned long) page_size);
+  void *page = alloc_page();
+  memset(page, 0, page_size);
+  s->thread_head_info = page;
+  struct meta_head *root = mtsl_allocate_meta_page(s, 0, 0, 0);
+  s->root = root;
+  atomic_store_explicit(&s->root, root, memory_order_relaxed);
+
+
+  /* Hook the thread end to get rid of active heads linked to that thread */
+  s->thread_end = (struct bird_thread_end_callback) {
+    .hook = mtsl_thread_end,
+  };
+  bird_thread_end_register(&s->thread_end);
+
+  return s;
+}
+
+/**
+ * mtsl_delete - destroy an existing mslab
+ * @s: mtslab
+ *
+ * This function destroys the given mslab. Just a public wrapper over rfree. This calls mslab_free() back internally.
+ */
+void mtsl_delete(mtslab *s)
+{
+  rfree(&s->r);
+}
+
+static void
+mtsl_free_subtree(struct meta_head *h)
+{
+  int found = 0;
+  for (uint i = 0; i < h->mtslab->meta_bitfield_len; i++)
+  {
+    u32 bitfield = atomic_load_explicit(h->exists[i], memory_order_relaxed);
+    while (bitfield)
+    {
+      uint pos = u32_ctz(bitfield);
+      bitfield -= 1U << pos;
+
+      if (h->level > 0)
+      {
+        struct meta_head *child = ((void *) h) + h->mtslab->meta_head_size + (i * 32 + pos) * sizeof(struct meta_head *);
+        mtsl_free_subtree(child);
+      } else
+      {
+        struct data_head *child = ((void *) h) + h->mtslab->meta_head_size + (i * 32 + pos) * sizeof(struct meta_head *);
+        free_page(child);
+      }
+      found++;
+    }
+  }
+  ASSERT_DIE(found == h->heads_count);
+  free_page(h);
+}
+
+static void
+mtslab_free(resource *r)
+{
+  /* At this point, only one thread manipulating the mslab is expected */
+  mtslab *s = (mtslab *) r;
+  struct meta_head *root = atomic_load_explicit(&s->root, memory_order_relaxed);
+  mtsl_free_subtree(root);
+}
+
+static bool
+mtsl_set_bit(_Atomic u32* field, int pos)
+{
+  u32 mask = 1U << (pos % 32);
+  u32 prev = atomic_fetch_or_explicit(&field[pos / 32], mask, memory_order_relaxed);
+  return !(prev & mask);
+}
+
+static bool
+mtsl_unset_bit(_Atomic u32* field, int pos)
+{
+  u32 mask = ~0 - (1U << (pos % 32));
+  u32 prev = atomic_fetch_and_explicit(&field[pos / 32], mask, memory_order_relaxed);
+  return prev & (1U << (pos % 32));
+}
+
+static struct meta_head *
+mtsl_allocate_meta_page(mtslab *s, uint level, u16 full_heads, u16 heads)
+{
+  struct meta_head *h = alloc_page();
+  //ASSERT_DIE(MSL_GET_HEAD(h) == h);
+
+#ifdef POISON
+    memset(h, POISON_MSLAB_NEW_PAGE, page_size); //todo mtslab poison
+#endif
+
+  /* Set the thread head info */
+  h->mtslab = s;
+  int field_size = s->meta_bitfield_len * sizeof (u32);
+  memset(h, 0, sizeof(struct meta_head) + field_size * 2);
+  atomic_store_explicit(&h->full_heads, full_heads, memory_order_relaxed);
+  atomic_store_explicit(&h->heads_count, heads, memory_order_relaxed);
+  h->exists =  (void *)h + sizeof(struct meta_head) + field_size;
+  h->level = level; /* 0 if children are datapages, root has the greatest number */
+  return h;
+}
+
+static struct data_head *
+mtsl_allocate_data_page(mtslab *s)
+{
+  struct data_head *h = alloc_page();
+  //ASSERT_DIE(MSL_GET_HEAD(h) == h);
+
+#ifdef POISON
+    memset(h, POISON_MSLAB_NEW_PAGE, page_size); //todo mtslab poison
+#endif
+
+  /* Set the thread head info */
+  h->mtslab = s;
+  int field_size = s->data_bitfield_len * sizeof (u32);
+  memset(h, 0, sizeof(struct data_head) + field_size);
+  /* last_abandoned is implicitly set to 0x00 and that is ok */
+  return h;
+}
+
+static struct meta_head *
+create_new_root(mtslab *s, struct meta_head *old_root)
+{
+  /* Do not enter without increasing active_threads in current root */
+  struct meta_head *new_root = mtsl_allocate_meta_page(s, old_root->level + 1, 1, 1);
+  atomic_store_explicit(new_root->exists[0], 1, memory_order_relaxed);
+  atomic_store_explicit(&new_root->full_or_owned[0], 1, memory_order_relaxed);
+  atomic_fetch_add_explicit(&new_root->active_threads, 1, memory_order_relaxed);
+
+  if (atomic_compare_exchange_strong_explicit(&s->root, &old_root, new_root, memory_order_acq_rel, memory_order_acquire))
+    return new_root;
+
+  free_page(new_root);
+  return 0;
+}
+
+static struct meta_head *
+check_head_not_full(mtslab *s, struct meta_head *root, struct meta_head *h)
+{
+  if (h == NULL)
+    return NULL;
+  u16 max_heads = h->level ? s->pages_per_meta_head : s->objs_per_data_head;
+  if (atomic_load_explicit(&h->full_heads, memory_order_relaxed) >= max_heads)
+  {
+    if (h == root)
+    {
+      h = create_new_root(s, root);
+      atomic_fetch_sub_explicit(&root->active_threads, 1, memory_order_relaxed);
+      return h; /* h is NULL if create_new_root was unsuccesfull */
+    } else
+    {
+      atomic_fetch_sub_explicit(&root->active_threads, 1, memory_order_relaxed);
+      return NULL;
+    }
+  }
+  return h;
+}
+
+static void
+bubble_full_bit_change(mtslab *s, struct meta_head *h, int full)
+{
+  /* h is expected to be a full head (we have increased full_heads) */
+  struct meta_head *parent = h->parent;
+
+  if (parent = NULL)
+    return;
+
+  bool changed;
+  uint still_full = full;
+
+  do
+  {
+    full = still_full;
+    if (full)
+      changed = mtsl_set_bit(parent->full_or_owned, h->index);
+    else
+      changed = mtsl_unset_bit(parent->full_or_owned, h->index);
+
+    if (!changed)
+      return;
+
+    if (full)
+      atomic_fetch_add_explicit(&h->parent->full_heads, 1, memory_order_relaxed);
+    else
+      atomic_fetch_sub_explicit(&h->parent->full_heads, 1, memory_order_relaxed);
+
+    bubble_full_bit_change(s, parent, full);
+  
+    still_full = atomic_load_explicit(&h->full_heads, memory_order_consume);
+  } while ((still_full == s->pages_per_meta_head) != full);
+}
+
+static struct meta_head *
+look_for_metapage(mtslab *s)
+{
+  rcu_read_lock(); // We can not touch heads active_thread without beeing locked somehow.
+  struct meta_head *root = atomic_load_explicit(&s->root, memory_order_relaxed);
+  struct meta_head *h = root;
+  atomic_fetch_add_explicit(&h->active_threads, 1, memory_order_relaxed);
+  rcu_read_unlock();
+
+  while (h && h->level)
+  {
+    h = check_head_not_full(s, root, h);
+    if (h = NULL)
+    {
+      atomic_fetch_sub_explicit(&h->active_threads, 1, memory_order_relaxed);
+      return NULL;
+    }
+
+    struct meta_head *new_head = NULL;
+    rcu_read_lock(); /* to go down the tree, we need to be locked */
+
+    for (uint i = 0; i < s->meta_bitfield_len && !new_head; i++)
+    {
+      u32 exist = atomic_load_explicit(h->exists[i], memory_order_relaxed);
+      u32 full_owned = atomic_load_explicit(&h->full_or_owned[i], memory_order_relaxed);
+      u32 suitable_bits = exist & ~full_owned;
+
+      if (suitable_bits)
+      {
+        uint pos = u32_ctz(suitable_bits);
+        new_head = ((void *) h) + s->meta_head_size + (i * 32 + pos) * sizeof(struct meta_head *);
+        atomic_fetch_add_explicit(&new_head->active_threads, 1, memory_order_consume);
+      }
+    }
+    rcu_read_unlock();
+
+    if (new_head)
+      atomic_fetch_sub_explicit(&h->active_threads, 1, memory_order_consume);
+    else
+    {
+      uint heads = atomic_fetch_add_explicit(&h->heads_count, 1, memory_order_relaxed);
+      while (heads > s->pages_per_meta_head)
+      {
+        /* if heads_count >= pages_per_meta_head, it means that there is no free space to store new pointer or 
+         * this meta head is getting ready to be deleted.
+         */
+        heads = atomic_fetch_sub_explicit(&h->heads_count, 1, memory_order_relaxed);
+        if (heads < s->pages_per_meta_head)
+          heads = atomic_fetch_add_explicit(&h->heads_count, 1, memory_order_relaxed);
+        else
+        {
+          atomic_fetch_sub_explicit(&h->active_threads, 1, memory_order_relaxed);
+          return NULL;
+        }
+      }
+
+      atomic_fetch_sub_explicit(&h->active_threads, 1, memory_order_relaxed);
+      /* now we know there exists our space where to put new head, let's find it */
+
+      for (uint i = 0; i < s->meta_bitfield_len && !new_head; i++)
+      {
+        u32 exist = atomic_load_explicit(h->exists[i], memory_order_relaxed);
+        u32 full_owned = atomic_load_explicit(&h->full_or_owned[i], memory_order_relaxed);
+        u32 suitable_bits = ~exist & ~full_owned;
+
+        while (suitable_bits && !new_head)
+        {
+          uint pos = u32_ctz(suitable_bits);
+          suitable_bits -= 1U << pos;
+          u32 prev = atomic_fetch_or_explicit(&h->full_or_owned[pos / 32], 1U << (pos % 32), memory_order_relaxed);
+
+          if (!(prev & (1U << (pos % 32))))
+          {
+            /* we got the head */
+            new_head = mtsl_allocate_meta_page(s, h->level - 1, 0, 0);
+            atomic_fetch_add_explicit(&new_head->active_threads, 1, memory_order_relaxed);
+            atomic_fetch_or_explicit(h->exists[pos / 32], 1U << (pos % 32), memory_order_relaxed);
+          }
+        }
+      }
+    }
+
+    h = new_head;
+  }
+
+  h = check_head_not_full(s, root, h);
+  if (h == NULL)
+    return NULL;
+
+  /* Increase heads count */
+  atomic_fetch_add_explicit(&h->heads_count, 1, memory_order_consume);
+  atomic_fetch_sub_explicit(&h->active_threads, 1, memory_order_consume);
+  u16 fulls = atomic_fetch_add_explicit(&h->full_heads, 1, memory_order_consume);
+  char success = true;
+
+  if (fulls > s->objs_per_data_head)
+  {
+    fulls = atomic_fetch_sub_explicit(&h->full_heads, 1, memory_order_consume);
+    success = false;
+    
+    while (fulls < s->objs_per_data_head)
+    {
+      /* Someone left! We can continue. (Technically, we have to continue if fulls is zero now.
+       * Can not risk all of the other threads disappear, leaving us empty head.)
+       */
+      fulls = atomic_fetch_add_explicit(&h->full_heads, 1, memory_order_consume);
+      success = true;
+
+      if (fulls > s->objs_per_data_head)
+      {
+        
+        fulls = atomic_fetch_sub_explicit(&h->full_heads, 1, memory_order_consume);
+        success = false;
+      }
+    }
+    if (success)
+      atomic_fetch_add_explicit(&h->heads_count, 1, memory_order_consume);
+
+    atomic_fetch_sub_explicit(&h->active_threads, 1, memory_order_consume);
+  }
+
+  if (!success)
+    return NULL;
+
+  if (fulls == s->objs_per_data_head)
+    /* We reached maximum of items in the head - Let's say others here is nothing to grab */
+    bubble_full_bit_change(s, h, 1);
+
+  return h;
+}
+
+static struct data_head *
+look_for_datapage(mtslab *s)
+{
+  struct meta_head *h = NULL;
+  while (h == NULL)
+    h = look_for_metapage(s);
+  /* We have a datapage with increased both full heads counter and heads counter. What we need now is to set a full_or_own bit,
+   * preferably to an abandoned head
+   */
+
+  bool first_run = 1;
+  while(true)
+  {
+    for (uint i = 0; i < s->meta_bitfield_len; i++)
+    {
+      u32 suitable_bits = ~atomic_load_explicit(h->exists[i], memory_order_relaxed);
+      struct data_head *new_head;
+
+      if (first_run)
+      {
+        u32 full_owned = atomic_load_explicit(&h->full_or_owned[i], memory_order_relaxed);
+        suitable_bits = suitable_bits & ~full_owned;
+      }
+
+      while (suitable_bits && !new_head)
+      {
+        uint pos = u32_ctz(suitable_bits);
+        suitable_bits -= 1U << pos;
+
+        if (mtsl_set_bit(h->full_or_owned, pos))
+          continue;
+
+        u32 existed = atomic_fetch_or_explicit(h->exists[pos / 32], 1U << (pos % 32), memory_order_relaxed);
+
+        if (existed & 1U << (pos % 32))
+        {
+          /* we got abandoned head */
+          atomic_fetch_sub_explicit(&h->heads_count, 1, memory_order_consume);
+          struct data_head* data_head = ((void *) h) + s->meta_head_size + (i * 32 + pos) * sizeof(struct data_head *);
+          return data_head;
+        } else
+        {
+          /* we got free space to put new head in */
+          struct data_head * data_head = mtsl_allocate_data_page(s);
+          data_head->parent = h;
+          struct data_head** place_heads = ((void *) h) + s->meta_head_size;
+          place_heads[i * 32 + pos] = data_head;
+          return data_head;
+        }
+      }
+    }
+    first_run = false;
+  }
+}
+
+void *
+mtsl_alloc(mtslab *s)
+{
+  mtsl_pti *ti = s->thread_head_info[THIS_THREAD_ID]; // We will very likely transform this to look like mslab
+
+  if (ti->head == NULL)
+    ti->head = look_for_datapage(s);
+  
+  if (atomic_load_explicit(&ti->head->num_full, memory_order_relaxed) == s->objs_per_data_head)
+  {
+    byte expected = 0x00;
+
+    /* Lets get rid of full head - if we do not succeed, it means it is not full */
+    if (atomic_compare_exchange_strong_explicit(
+      &ti->head->last_abandoned, &expected, 0x01, memory_order_acq_rel, memory_order_acquire))
+      ti->head = look_for_datapage(s);
+  }
+
+  atomic_store_explicit(&ti->head->last_abandoned, 0x00, memory_order_relaxed);
+  atomic_fetch_add_explicit(&ti->head->num_full, 1, memory_order_relaxed);
+
+  for (uint i = 0; i < s->data_bitfield_len; i++)
+  {
+    u32 suitable_bits = ~atomic_load_explicit(&ti->head->used_bits[i], memory_order_relaxed);
+
+    if (suitable_bits)
+    {
+      uint pos = u32_ctz(suitable_bits);
+      mtsl_set_bit(ti->head->used_bits, pos);
+      return ((void *) ti->head) + s->data_head_size + (i * 32 + pos) * s->obj_size;
+    }
+  }
+  bug("mtslab: no item for allocation found");
+}
+
+static void
+mtsl_mark_freed(struct data_head *h)
+{
+  struct meta_head *parent = h->parent;
+  byte last_abandoned = 0x10;
+  last_abandoned = atomic_exchange_explicit(&h->last_abandoned, last_abandoned, memory_order_relaxed);
+  u16 index = h->index;
+  mtslab *s = h->mtslab;
+
+  if (last_abandoned & 0x01)
+  {
+    /* We are the first ones to free from full head. Our duty is to make it open for future allocations */
+    mtsl_unset_bit(parent->full_or_owned, index);
+    /* if an allocating thread grabs this head right now, it might see num_full at its maximum,
+     * but that is not an issue, because we already updated last_abandoned, it would found out there is
+     * actually a place for allocation.
+     */
+  }
+
+  atomic_fetch_add_explicit(&parent->active_threads, 1, memory_order_consume);
+
+  num_full_decrease:
+  u16 num_full = atomic_fetch_sub_explicit(&h->num_full, 1, memory_order_consume);
+  /* We have lost right to touch data_head right now */
+  if (num_full > 1)
+  {
+    atomic_fetch_sub_explicit(&parent->active_threads, 1, memory_order_consume);
+    return;
+  }
+  /* We should free the page */
+  if (mtsl_set_bit(parent->full_or_owned, index))
+  {
+    /* The full or owned was already taken, we can leave. */
+    atomic_fetch_sub_explicit(&parent->active_threads, 1, memory_order_consume);
+    return;
+  }
+
+  /* refresh pointer to the data page (we have lost rights to it, remember?) */
+  h = ((void *) parent) + s->meta_head_size + (index * sizeof(struct data_head *));
+  if (h == NULL)
+  {
+    mtsl_unset_bit(parent->full_or_owned, index);
+    atomic_fetch_sub_explicit(&parent->active_threads, 1, memory_order_consume);
+    return;
+  }
+
+  if (atomic_load_explicit(&h->num_full, memory_order_relaxed))
+  {
+    /* someone managed to increase num_full - we have to safely disappear. Lets' get into a state we know already. */
+    atomic_fetch_add_explicit(&h->num_full, 1, memory_order_consume);
+    mtsl_unset_bit(parent->full_or_owned, index);
+    goto num_full_decrease;
+  }
+
+  /* Now we can safely free the data page */
+  mtsl_unset_bit(parent->exists, index);
+  free_page(h);
+  mtsl_unset_bit(parent->full_or_owned, index);
+  mtsl_free_meta_page(parent);
+}
+
+
+void
+mtsl_free(void *oo)
+{
+  struct data_head *h = PAGE_HEAD(oo);
+  struct mtslab *s = h->mtslab;
+
+#ifdef POISON
+  memset(oo, POISON_MSLAB_FREE_ITEM, s->data_size);
+#endif
+
+  uint offset = oo - ((void *) h) - s->data_head_size;
+  ASSERT_DIE(offset % s->obj_size == 0);
+  uint pos = offset / s->obj_size;
+  ASSERT_DIE(pos < s->objs_per_data_head);
+
+  /* Remove the corresponding bit from bitfield */
+  ASSERT_DIE(mtsl_unset_bit(h->used_bits, pos));
+
+  mtsl_mark_freed(h);
+}
+
+static void
+mtsl_free_meta_page(struct meta_head *h)
+{
+  /* we keep active_threads in h */
+  bool delete = false;
+
+  while (!delete)
+  {
+    if (atomic_fetch_sub_explicit(&h->heads_count, 1, memory_order_consume) > 1)
+    {
+      /* no free needed */
+      atomic_fetch_sub_explicit(&h->active_threads, 1, memory_order_relaxed);
+      return;
+    }
+    if (atomic_fetch_add_explicit(&h->heads_count, h->mtslab->pages_per_meta_head, memory_order_consume) > 0)
+      atomic_fetch_sub_explicit(&h->heads_count, h->mtslab->pages_per_meta_head - 1, memory_order_consume);
+    else
+      delete = true;
+  }
+
+  struct meta_head *parent = h->parent;
+  ASSERT_DIE(mtsl_set_bit(parent->full_or_owned, h->index));
+
+  synchronize_rcu();
+
+  while (atomic_load_explicit(&h->active_threads, memory_order_relaxed) > 1); /* this should not take long */
+
+  ASSERT_DIE(atomic_load_explicit(&h->heads_count, memory_order_relaxed) == h->mtslab->pages_per_meta_head);
+
+  ASSERT_DIE(mtsl_unset_bit(parent->exists, h->index));
+  atomic_fetch_add_explicit(&parent->active_threads, 1, memory_order_relaxed);
+  free_page(h);
+  mtsl_free_meta_page(parent);
+}
+
+static void mtsl_thread_end(struct bird_thread_end_callback *btec)
+{
+  SKIP_BACK_DECLARE(mtslab, s, thread_end, btec);
+
+  /* Passing statistic to mslab struct */
+  struct mtsl_per_thread_info *ti = atomic_exchange_explicit(&s->thread_head_info[THIS_THREAD_ID], NULL, memory_order_release);
+
+  /* Never used from that thread, yay! */
+  if (!ti)
+    return;
+
+  struct data_head *h = ti->head;
+
+  /* Getting rid of such a head is not easy, since we have to be sure we did not left an empty head. 
+     Plus, once we set the abandoned_bit, we are not allowed to touch the head if we do not increase its num_full before. */
+  atomic_fetch_add_explicit(&h->num_full, 1, memory_order_relaxed);
+  atomic_store_explicit(&h->last_abandoned, 0x01, memory_order_relaxed);
+
+  atomic_fetch_add_explicit(&h->num_full, 1, memory_order_relaxed);
+  mtsl_mark_freed(h);
+}
