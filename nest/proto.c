@@ -2017,7 +2017,7 @@ protos_do_commit(struct config *new, struct config *old, int type)
   ASSERT_DIE(birdloop_inside(&main_birdloop));
   protos_do_commit_running = true;
 
-  if (proto_rethink_goal_pending)
+  if (proto_rethink_goal_pending && !SHUTTING_DOWN)
     return;
 
   enum protocol_startup phase = protos_commit_request.phase;
@@ -2136,7 +2136,7 @@ protos_do_commit(struct config *new, struct config *old, int type)
   protos_do_commit_running = false;
 
   /* If something is pending, the next round will be called asynchronously from proto_rethink_goal(). */
-  if (!proto_rethink_goal_pending)
+  if (!proto_rethink_goal_pending || SHUTTING_DOWN)
     protos_do_commit(new, old, type);
 }
 

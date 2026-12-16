@@ -444,6 +444,17 @@ krt_got_route(struct krt_proto *p, rte *e, s8 src)
 
   /* The rest is for KRT_SRC_BIRD (or KRT_SRC_UNKNOWN) */
 
+  /* Flush on shutdown */
+  if (SHUTTING_DOWN)
+  {
+    /*
+     * This function is called from nl_parse_route(), which is called from krt_scan(),
+     * which is called from krt_shutdown() only if 'persist' is false, hence this assert.
+     */
+    ASSERT_DIE(!KRT_CF->persist); /* as long as kernel runs in mainloop */
+    goto delete;
+  }
+
   /* Get the exported version */
   new = krt_export_net(p->p.main_channel, e->net, krt_filter_lp);
 

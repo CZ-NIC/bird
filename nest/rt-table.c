@@ -2778,6 +2778,10 @@ rte_import(struct rt_import_request *req, const net_addr *n, rte *new, struct rt
     return;
   }
 
+  /* Stop all imports, first we want to shut down all protocols */
+  if (SHUTTING_DOWN)
+    return;
+
   RT_LOCKED(hook->table, tab)
   {
     u32 bs = atomic_load_explicit(&tab->routes_block_size, memory_order_acquire);
@@ -3458,6 +3462,9 @@ rt_reconf_finished(struct deferred_call *dc)
     if (dc == tab->reconf_end)
     {
       tab->reconf_end = NULL;
+
+      if (OBSREF_GET(tab->deleted))
+	tab->prune_state |= 1;
 
       if (tab->prune_state & 1)
 	ev_send_loop(tab->loop, tab->prune_event);
@@ -4920,6 +4927,9 @@ rt_next_hop_update(void *_tab)
   if (!tab->nhu_state)
     return;
 
+  if (SHUTTING_DOWN)
+    return;
+
   /* Check corkedness */
   if (rt_cork_check(&tab->nhu_uncork))
   {
@@ -5334,6 +5344,12 @@ rt_commit(struct config *new, struct config *old)
 	  };
 
 	  tab->reconf_end = defer_call(&rrfdc.dc, sizeof rrfdc);
+
+	  /* We are not pruning anything for now */
+	  tm_stop(tab->prune_timer);
+
+	  /* Prune may have already been scheduled, cancel it */
+	  ev_postpone(tab->prune_event);
 	}
 
 	CALL(o->table->config->master.stop, o->table);
