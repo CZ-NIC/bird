@@ -1085,8 +1085,15 @@ channel_do_reload(void *_c)
 	/* Strip the later attribute layers */
 	new.attrs = ea_strip_to(new.attrs, BIT32_ALL(EALS_PREIMPORT));
 
+	/* Respect possible route refresh collisions */
+	uint current_stale_cycle = c->in_req.hook->stale_set;
+	c->in_req.hook->stale_set = r->stale_cycle;
+
 	/* And reload the route */
 	rte_update(c, r->net, &new, new.src);
+
+	/* Revert the staleness marker */
+	c->in_req.hook->stale_set = current_stale_cycle;
 
 	seen = 1;
       }
