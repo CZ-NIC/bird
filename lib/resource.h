@@ -164,6 +164,12 @@ void *msl_allocz(mslab *);
 void msl_free(void *);
 void msl_delete(mslab *);
 
+mtslab *mtsl_new(pool *p, uint size);
+void *mtsl_alloc(mtslab *s);
+void *mtsl_allocz(mtslab *s);
+void mtsl_free(void *oo);
+void mtsl_delete(mtslab *s);
+
 /* Indexed Slabs */
 
 typedef struct islab islab;

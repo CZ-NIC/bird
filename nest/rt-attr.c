@@ -218,7 +218,7 @@ pool *rta_pool;
 
 /* Assuming page size of 4096, these are magic values for slab allocation */
 static const uint ea_slab_sizes[] = { 56, 112, 168, 288, 448, 800, 1344 };
-static mslab *ea_slab[ARRAY_SIZE(ea_slab_sizes)];
+static mtslab *ea_slab[ARRAY_SIZE(ea_slab_sizes)];
 
 static slab *rte_src_slab;
 
@@ -2048,7 +2048,8 @@ ea_alloc_storage(ea_list *o, enum ea_stored oid, uint h)
   for (uint i = 0; i < ARRAY_SIZE(ea_slab_sizes); i++)
     if (sz <= ea_slab_sizes[i])
     {
-      r_new = msl_alloc(ea_slab[i]);
+      r_new = mtsl_alloc(ea_slab[i]);
+      log("got %p", r_new);
       break;
     }
 
@@ -2086,7 +2087,7 @@ ea_free_storage(struct ea_storage *eap)
     mb_free(eap);
     RTA_UNLOCK;
   } else
-    msl_free(eap);
+    mtsl_free(eap);
 }
 
 /**
@@ -2785,7 +2786,7 @@ rta_init(void)
   rta_pool = rp_new(&root_pool, attrs_domain.attrs, "Attributes");
 
   for (uint i=0; i<ARRAY_SIZE(ea_slab_sizes); i++)
-    ea_slab[i] = msl_new(rta_pool, &global_work_list, ea_slab_sizes[i]);
+    ea_slab[i] = mtsl_new(rta_pool,  ea_slab_sizes[i]);
 
   ea_init_hash_table();
 
