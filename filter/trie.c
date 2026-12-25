@@ -1010,6 +1010,7 @@ trie_node_same4(const struct f_trie_node4 *t1, const struct f_trie_node4 *t2)
     return 0;
 
   if ((t1->plen != t2->plen) ||
+      (t1->local != t2->local) ||
       (! ip4_equal(t1->addr, t2->addr)) ||
       (! ip4_equal(t1->accept, t2->accept)))
     return 0;
@@ -1031,6 +1032,7 @@ trie_node_same6(const struct f_trie_node6 *t1, const struct f_trie_node6 *t2)
     return 0;
 
   if ((t1->plen != t2->plen) ||
+      (t1->local != t2->local) ||
       (! ip6_equal(t1->addr, t2->addr)) ||
       (! ip6_equal(t1->accept, t2->accept)))
     return 0;
