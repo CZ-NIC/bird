@@ -203,8 +203,9 @@ val_compare(const struct f_val *v1, const struct f_val *v2)
   case T_QUAD:
     return uint_cmp(v1->val.i, v2->val.i);
   case T_EC:
-  case T_RD:
     return u64_cmp(v1->val.ec, v2->val.ec);
+  case T_RD:
+    return rd_compare(v1->val.rd, v2->val.rd);
   case T_LC:
     return lcomm_cmp(v1->val.lc, v2->val.lc);
   case T_IP:
