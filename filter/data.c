@@ -193,6 +193,8 @@ val_compare(const struct f_val *v1, const struct f_val *v2)
     return F_CMP_ERROR;
   }
 
+  int i;
+
   switch (v1->type) {
   case T_VOID:
     return 0;
@@ -211,11 +213,13 @@ val_compare(const struct f_val *v1, const struct f_val *v2)
   case T_IP:
     return ipa_compare(v1->val.ip, v2->val.ip);
   case T_MAC:
-    return mac_compare(v1->val.mac, v2->val.mac);
+    i = mac_compare(v1->val.mac, v2->val.mac);
+    return (i > 0) - (i < 0);
   case T_NET:
-    return net_compare(v1->val.net, v2->val.net);
-  case T_STRING:;
-    int i = strcmp(v1->val.s, v2->val.s);
+    i = net_compare(v1->val.net, v2->val.net);
+    return (i > 0) - (i < 0);
+  case T_STRING:
+    i = strcmp(v1->val.s, v2->val.s);
     return (i > 0) - (i < 0);
   case T_PATH:
     return as_path_compare(v1->val.ad, v2->val.ad);
