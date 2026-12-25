@@ -703,8 +703,8 @@ as_path_compare(const struct adata *path1, const struct adata *path2)
     int res1 = as_path_walk(path1, &pos1, &val1);
     int res2 = as_path_walk(path2, &pos2, &val2);
 
-    if (res1 == 0 && res2 == 0)
-      return 0;
+    if (!res1 || !res2)
+      return res1 - res2;
 
     if (val1 == val2)
       continue;
