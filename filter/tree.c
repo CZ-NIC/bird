@@ -17,8 +17,8 @@
  * @t: tree to search in
  * @val: value to find
  *
- * Search for given value in the tree. I relies on fact that sorted tree is populated
- * by &f_val structures (that can be compared by val_compare()). In each node of tree, 
+ * Search for given value in the tree. It relies on fact that sorted tree is populated
+ * by &f_val structures (that can be compared by val_compare()). In each node of tree,
  * either single value (then t->from==t->to) or range is present.
  *
  * Both set matching and |switch() { }| construction is implemented using this function,
@@ -27,15 +27,23 @@
 const struct f_tree *
 find_tree(const struct f_tree *t, const struct f_val *val)
 {
+  /*
+   * Generally, find_tree() is supposed to run on values of matching type, but
+   * in case of mismatch, val_compare() returns F_CMP_ERROR, which is > 0, so we
+   * fall down to a child and return NULL.
+   */
+
   if (!t)
     return NULL;
-  if ((val_compare(&(t->from), val) != 1) &&
-      (val_compare(&(t->to), val) != -1))
-    return t;
-  if (val_compare(&(t->from), val) == -1)
-    return find_tree(t->right, val);
-  else
+
+  if (val_compare(&(t->from), val) > 0)
     return find_tree(t->left, val);
+
+  if (val_compare(val, &(t->to)) > 0)
+    return find_tree(t->right, val);
+
+  /* Therefore t->from <= val <= t->to */
+  return t;
 }
 
 /**
@@ -51,8 +59,8 @@ const struct f_tree *
 find_tree_linear(const struct f_tree *t, const struct f_val *val)
 {
   for (; t; t = t->left)
-    if ((val_compare(&(t->from), val) != 1) &&
-	(val_compare(&(t->to), val) != -1))
+    if ((val_compare(&(t->from), val) <= 0) &&
+	(val_compare(val, &(t->to)) <= 0))
       return t;
 
   return NULL;
