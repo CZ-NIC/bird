@@ -474,6 +474,7 @@ bgp_write_capabilities(struct bgp_caps *caps, byte *buf)
 
     /* Hostname */
     size_t length = strlen(caps->hostname);
+    length = MIN(length, 253);	/* 255 - 2 bytes for lengths */
     *buf++ = length;
     memcpy(buf, caps->hostname, length);
     buf += length;
