@@ -146,7 +146,23 @@ ospf_pkt_finalize3(struct ospf_iface *ifa, struct ospf_packet *pkt, uint *plen, 
     return;
   }
 
-  /* FIXME: Ensure persistence */
+  /*
+   * RFC 7166 4.1 requires the CSN to be strictly increasing for the deployed
+   * life of the router, including cold restarts. We have no persistent storage,
+   * so seed the high-order 32 bits with the wall-clock time (as OSPFv2 does for
+   * its CSN) and use the low-order 32 bits as a packet counter. This assumes
+   * the real-time clock does not go backwards between restarts.
+   *
+   * If that is not satisfied (e.g., routers without RTC), we lost just replay
+   * protection and perhaps ability to do graceful restart, but new adjacencies
+   * should still be formed, as last received sequence numbers are stored in
+   * neighbor structure, which is cleared when a neighbor goes DOWN. Although,
+   * that is just an implicit assumption, RFC 7166 does not prescribe lifecycle
+   * of stored information about received sequence numbers.
+   */
+  if (!p->csn64)
+    p->csn64 = ((u64) (current_real_time() TO_S)) << 32;
+
   p->csn64++;
 
   uint mac_len = mac_type_length(pass->alg);
